@@ -1,0 +1,34 @@
+name: Windows standalone smoke test
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'web/**'
+      - 'scripts/*standalone.ps1'
+      - '.github/workflows/standalone-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Build Windows ZIP
+        shell: pwsh
+        run: ./scripts/publish-standalone.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip')
+      - name: Launch the package and verify LocalDB after restart
+        shell: pwsh
+        run: ./scripts/test-standalone.ps1 -Archive (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip')
