@@ -126,7 +126,7 @@ public sealed class RepositoryCredential : IWorkspaceResource
 }
 public sealed record WorkspaceView(string Id, string Name, WorkspacePermission Permissions);
 public sealed record WorkspaceSession(Guid UserId, string Name, string WorkspaceId, bool IsAdministrator, WorkspaceView[] Workspaces,
-    bool CanMigrateLegacy = false, bool LegacyImported = false, bool LegacyDestroyed = false);
+    bool CanMigrateLegacy = false, bool LegacyImported = false, bool LegacyDestroyed = false, bool DirectorySharingAvailable = true);
 
 public sealed class LegacyWorkspaceState
 {

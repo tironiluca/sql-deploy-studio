@@ -30,6 +30,26 @@ For Azure SQL Database or Managed Instance, enter the endpoint and port from you
 
 Azure SQL Database lists databases from the logical server's `master` catalog when the login can access it. With a database-scoped login, enter the database name so discovery can use that catalog. Service tier, service objective, and elastic pool appear when the login has access to that metadata. [Azure SQL database catalog](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql) · [Service objectives](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-service-objectives-azure-sql-database)
 
+## Create a shared workspace
+
+In shared Windows hosting, open **Settings → Projects and sharing**. Enter a project
+name and use **Share at creation** to select a **Windows colleague** or an **AD security
+group**. Enter the colleague's full Windows sign-in (`DOMAIN\username`) after they have
+signed in once, or enter the group name or SID. Choose the initial role (Viewer by
+default), then select **Create and share workspace**. The project and grant are created
+together; an invalid recipient does not leave an empty project behind.
+
+The creator remains a project administrator. Colleagues can select the project from
+the workspace picker after sign-in or reload. Same-domain membership alone does not
+grant access. For additional access, select the project and use **Project members**
+or **Windows group membership** in the same Settings tab. Removing someone from AD
+removes their group-based grant after membership is rechecked; any separate direct
+grant remains. Standalone mode does not offer AD sharing.
+
+The project starts empty. Personal credentials, history and files stay private. Use
+the explicit connection/script copy or share controls to bring selected resources
+into the project.
+
 ## Sharing and existing history
 
 Sharing moves a personal connection into a project where the owner has connection-management permission. Personal credentials stay personal. Configure a service profile separately if colleagues should use a shared credential. Outstanding deployments and Git Sync tasks must be resolved before the move.
@@ -169,7 +189,7 @@ Send `X-SqlDeploy-Workspace` with a workspace ID returned by the session endpoin
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/workspace/session` | Current internal user ID, selected workspace, available workspaces, and capabilities |
-| `POST /api/workspace/projects` | Create a project and its first administrator |
+| `POST /api/workspace/projects` | Create a project and its first administrator; optionally provide `initialAccess: {kind, principal, role}` (`account` or `group`) |
 | `GET /api/workspace/members` | Project membership for administrators |
 | `PUT /api/workspace/members` | Add or change a registered user's role using `userName` and `role` |
 | `DELETE /api/workspace/members/{userId}` | Remove a member while preserving an administrator |
