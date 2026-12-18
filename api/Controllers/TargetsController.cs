@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SqlDeploy.Api.Models;
 using SqlDeploy.Api.Persistence;
@@ -24,6 +25,29 @@ namespace SqlDeploy.Api.Controllers {
       var target = await _db.Targets.FindAsync(id);
       if (target is not null) await PopulateContextsAsync([target]);
       return target is null ? NotFound() : Ok(ToView(target, (await BackgroundGrantsAsync([id])).GetValueOrDefault(id)));
+    }
+
+    public sealed record DiscoverDatabasesRequest(string ConnectionString);
+
+    [HttpPost("discover-databases")]
+    public async Task<IActionResult> DiscoverDatabases(DiscoverDatabasesRequest request, CancellationToken ct) {
+      if (string.IsNullOrWhiteSpace(request.ConnectionString) || request.ConnectionString.Length > 8192)
+        return BadRequest(new { message = "Enter valid connection details before discovering databases." });
+      SqlConnectionStringBuilder settings;
+      try { settings = DatabaseDiscovery.ConnectionSettings(request.ConnectionString); }
+      catch (ArgumentException) {
+        return BadRequest(new { message = "Enter a valid server and credentials for SQL login, Windows service authentication, or an Entra service principal." });
+      }
+
+      using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+      timeout.CancelAfter(TimeSpan.FromSeconds(25));
+      try { return Ok(await DatabaseDiscovery.DiscoverAsync(settings, timeout.Token)); }
+      catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+        return StatusCode(StatusCodes.Status504GatewayTimeout, new { message = "Database discovery timed out. Check the server address and network access." });
+      }
+      catch (Exception ex) when (ex is SqlException or InvalidOperationException or ArgumentException) {
+        return BadRequest(new { message = "Could not discover databases. Check the server address, credentials, database name, and firewall access." });
+      }
     }
 
     [HttpPost]

@@ -1,7 +1,7 @@
 export interface ConnectionFields {
   server: string
   database: string
-  authentication: 'sql' | 'windows'
+  authentication: 'sql' | 'windows' | 'entra-service-principal'
   username: string
   password: string
   encrypt: boolean
@@ -27,20 +27,27 @@ export function connectionPalette(from:string, to:string, count:number):string[]
 
 // ADO.NET connection-string values use doubled quotes inside a quoted value.
 // Quote every text field so separators and option names remain literal values.
-export function buildConnectionString(fields: ConnectionFields): string {
-  if (!fields.server.trim() || !fields.database.trim()) throw new Error('Enter a server and database.')
+export function buildConnectionString(fields: ConnectionFields, allowDefaultDatabase = false): string {
+  if (!fields.server.trim() || (!allowDefaultDatabase && !fields.database.trim()))
+    throw new Error(allowDefaultDatabase ? 'Enter a server.' : 'Enter a server and database.')
   if (!Number.isInteger(fields.connectTimeout) || fields.connectTimeout < 1 || fields.connectTimeout > 120)
     throw new Error('Connection timeout must be a whole number from 1 to 120 seconds.')
-  if (fields.authentication !== 'sql' && fields.authentication !== 'windows') throw new Error('Choose an authentication mode.')
+  const entra = fields.authentication === 'entra-service-principal'
+  if (fields.authentication !== 'sql' && fields.authentication !== 'windows' && !entra) throw new Error('Choose an authentication mode.')
   if (fields.authentication === 'sql' && !fields.username.trim()) throw new Error('Enter the SQL login name.')
+  if (entra && (!fields.username.trim() || !fields.password)) throw new Error('Enter the Entra application client ID and client secret.')
   const quote = (value: string) => {
     if (value.includes('\0')) throw new Error('Connection details cannot contain null characters.')
     return '"' + value.replaceAll('"', '""') + '"'
   }
-  const options = [`Server=${quote(fields.server.trim())}`, `Database=${quote(fields.database.trim())}`]
+  const options = [`Server=${quote(fields.server.trim())}`]
+  if (fields.database.trim()) options.push(`Database=${quote(fields.database.trim())}`)
   if (fields.authentication === 'windows') options.push('Integrated Security=True')
-  else options.push(`User ID=${quote(fields.username)}`, `Password=${quote(fields.password)}`)
-  options.push(`Encrypt=${fields.encrypt ? 'True' : 'False'}`,
-    `TrustServerCertificate=${fields.trustServerCertificate ? 'True' : 'False'}`, `Connect Timeout=${fields.connectTimeout}`)
+  else {
+    if (entra) options.push('Authentication=Active Directory Service Principal')
+    options.push(`User ID=${quote(fields.username)}`, `Password=${quote(fields.password)}`)
+  }
+  options.push(`Encrypt=${entra || fields.encrypt ? 'True' : 'False'}`,
+    `TrustServerCertificate=${!entra && fields.trustServerCertificate ? 'True' : 'False'}`, `Connect Timeout=${fields.connectTimeout}`)
   return options.join(';') + ';'
 }

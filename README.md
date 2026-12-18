@@ -24,7 +24,7 @@ docker compose up --build
 - Grouped sidebar navigation for Workspace, Deployments, Schema & data, and Administration. Collapse it for more workspace; on smaller screens, open the navigation drawer from the menu button. Every page supports a direct `#page` link and browser back/forward navigation.
 - Windows Integrated Authentication (Negotiate/NTLM) on every endpoint — see [docs/security.md](docs/security.md)
 - Encrypted target connection strings (AES-256-GCM; key via `SQLDEPLOY_ENCRYPTION_KEY`)
-- Add, browse, edit, and delete connections in **Available Connections**. Leave the connection string blank when editing to keep its saved value. Deletion retains deployment history and schema snapshots; remove dependent Git Sync tasks and finish or reject unfinished deployments first.
+- Add a server in **Available Connections** by entering its address and authentication details. Discover databases on SQL Server, Azure SQL Database, or Azure SQL Managed Instance, select a database, or leave it blank to use the login default. Pasting a connection string is also supported. Editing with a blank replacement keeps the stored credential. Deletion retains deployment history and schema snapshots. See [server setup and discovery](docs/workspaces.md#server-setup-and-database-discovery).
 - Dry runs (compile-only / transaction) + Apply + Rollback
 - Apply/Rollback require approval before they run (**Approvals** tab)
 - Staged rollout across environments — e.g. Dev → QA → Prod — where each stage only unblocks once the previous one succeeds (**Pipelines** tab)

@@ -20,9 +20,16 @@ test('aliases resolve columns even when the FROM clause follows the cursor', () 
   assert.equal(suggest('SELECT u.| FROM dbo.Users AS u')[0].insertText, '[UserId]')
   assert.equal(suggest('SELECT [o].| FROM [sales].[Order Details] [o]')[0].insertText, '[Order]]Id]')
 })
-test('joined unqualified columns are inserted with their aliases', () => {
+test('unique column names stay unqualified in a join', () => {
   const items = suggest('SELECT | FROM dbo.Users u JOIN [sales].[Order Details] o ON 1=1').filter(s => s.kind === 'column')
-  assert.deepEqual(items.map(s => s.insertText), ['[u].[UserId]', '[o].[Order]]Id]'])
+  assert.deepEqual(items.map(s => s.insertText), ['[UserId]', '[Order]]Id]'])
+})
+test('ambiguous column names use the shortest available qualifier', () => {
+  const ctx = context('SELECT User| FROM dbo.Users AS u JOIN [sales].[Order Details] ON 1=1')
+  const duplicateColumns = new Map(columns)
+  duplicateColumns.set(objectKey(orders), columns.get(objectKey(users))!)
+  const suggestions = sqlSuggestions(ctx, objects, duplicateColumns).filter(item=>item.kind==='column')
+  assert.deepEqual(suggestions.map(item=>item.insertText), ['[u].[UserId]', '[Order Details].[UserId]'])
 })
 test('quoted identifier replacement includes the opening bracket and suffix', () => {
   const sql = 'SELECT * FROM dbo.Users u WHERE u.[Us|erId] = 1'

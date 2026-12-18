@@ -57,6 +57,10 @@ before being stored.
 ```
 Returns the created `TargetView` (masked, as above).
 
+### `POST /api/targets/discover-databases`
+
+Send a `connectionString` for one SQL Server, Azure SQL Database, or Azure SQL Managed Instance endpoint. The caller needs Query and Manage Connections permissions. The API returns `engine`, `currentDatabase`, `currentDatabaseOnly`, `truncated`, and `databases`, with up to 250 names and any visible Azure SQL service metadata. The operation reads the database catalog and does not persist or return the credential.
+
 ### `PATCH /api/targets/header-colors`
 
 Sets the header colors of selected personal credential entries in one operation.

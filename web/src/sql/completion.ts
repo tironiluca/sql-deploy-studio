@@ -124,9 +124,22 @@ export function sqlSuggestions(context:CompletionContext, objects:DatabaseObject
   const suggestions:SqlSuggestion[] = []
   const q = context.qualifier
   const bindings = columnBindings(context)
-  for (const binding of bindings) for (const column of columns.get(objectKey(binding.object)) ?? []) {
-    const qualifier = binding.alias ? quoteIdentifier(binding.alias) : qualifiedName(binding.object)
-    suggestions.push({ label:column.name, insertText:!q.length && context.bindings.length > 1 ? `${qualifier}.${quoteIdentifier(column.name)}` : quoteIdentifier(column.name), kind:'column', detail:`${binding.alias ?? `${binding.object.schema}.${binding.object.name}`} · ${column.type}${column.isNullable ? ' · nullable' : ''}` })
+  const candidates = bindings.flatMap(binding => (columns.get(objectKey(binding.object)) ?? []).map(column => ({ binding, column })))
+  const columnCounts = new Map<string,number>()
+  for (const { column } of candidates) {
+    const name = column.name.toLocaleLowerCase()
+    columnCounts.set(name,(columnCounts.get(name) ?? 0) + 1)
+  }
+  for (const { binding, column } of candidates) {
+    const qualifier = binding.alias ?? binding.object.name
+    const ambiguous = !q.length && (columnCounts.get(column.name.toLocaleLowerCase()) ?? 0) > 1
+    if (ambiguous && bindings.some(other => other !== binding && equal(other.alias ?? other.object.name, qualifier))) continue
+    suggestions.push({
+      label:column.name,
+      insertText:ambiguous ? `${quoteIdentifier(qualifier)}.${quoteIdentifier(column.name)}` : quoteIdentifier(column.name),
+      kind:'column',
+      detail:`${binding.alias ?? `${binding.object.schema}.${binding.object.name}`} · ${column.type}${column.isNullable ? ' · nullable' : ''}`,
+    })
   }
   if (!q.length || (q.length === 1 && (!bindings.length || context.relation))) {
     for (const object of objects.filter(o => !q.length || equal(o.schema, q[0]))) {

@@ -27,6 +27,21 @@ public sealed class FleetSqlIntegrationTests
     }
 
     [Fact]
+    public async Task DiscoveryListsOnlineUserDatabasesOnTheSelectedServer()
+    {
+        if (string.IsNullOrEmpty(Configured)) return;
+        await using var database = await TempDatabase.CreateAsync(Configured);
+        var settings = DatabaseDiscovery.ConnectionSettings(database.ConnectionString);
+
+        var catalog = await DatabaseDiscovery.DiscoverAsync(settings, CancellationToken.None);
+
+        Assert.False(catalog.CurrentDatabaseOnly);
+        Assert.Equal(settings.InitialCatalog, catalog.CurrentDatabase);
+        Assert.Contains(catalog.Databases, entry => entry.Name == settings.InitialCatalog);
+        Assert.DoesNotContain(catalog.Databases, entry => entry.Name is "master" or "model" or "tempdb" or "msdb");
+    }
+
+    [Fact]
     public async Task ACorrectDownScriptVerifiesAndTheCheckCanBeRepeated()
     {
         if (string.IsNullOrEmpty(Configured)) return;
