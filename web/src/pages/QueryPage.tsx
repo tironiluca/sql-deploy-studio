@@ -66,7 +66,11 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
   const [rememberQueries,setRememberQueries]=useState(queryDefaults.keepHistory)
   useEffect(() => setWordWrap(queryDefaults.wordWrap), [queryDefaults.wordWrap])
   useEffect(() => setRememberQueries(queryDefaults.keepHistory), [queryDefaults.keepHistory])
-  const [sidebar, setSidebar] = useState(true)
+  // Keep the editor stable across rotation and virtual keyboard resizes.
+  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [sidebar, setSidebar] = useState(!touch)
+  const needsCatalog = !touch || sidebar
   const [focused, setFocused] = useState(false)
   const [explorerView, setExplorerView] = useState<ExplorerView>('connections')
   const [objectTrees, setObjectTrees] = useState<Record<string, ObjectTreeState>>({})
@@ -131,7 +135,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
   useEffect(() => {
     let active = true
     setCatalogError(''); setSource(undefined)
-    if (!sqlServerCatalog) { setCatalogLoading(false); return }
+    if (!needsCatalog || !sqlServerCatalog) { setCatalogLoading(false); return }
     setCatalogLoading(true)
     api.getDatabaseCatalog(suggestionTarget).then(catalog => {
       if (!active) return
@@ -173,7 +177,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
     }).catch(e => { if (active) setCatalogError(errorMessage(e, 'Could not load database objects.')) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
-  }, [suggestionTarget, refresh, sqlServerCatalog])
+  }, [suggestionTarget, refresh, sqlServerCatalog, needsCatalog])
 
   async function run(documentId = activeDocumentId) {
     const document = documents.find(document => document.id === documentId)
@@ -181,7 +185,9 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
     const { selected, compareMode, sql, parameters, parameterValues } = document
     if(!canQuery){updateDocument(documentId, { error:'Your workspace role does not allow queries.' });return}
     if (executionIssue(document)) return
-    const query = getEditor(documentId)?.getSql() ?? sql
+    const editor = getEditor(documentId)
+    if (touch && !editor) return
+    const query = editor?.getSql() ?? sql
     if (running.current.has(documentId) || selected.length < (compareMode ? 2 : 1) || !query.trim()) return
     const controller = new AbortController()
     running.current.set(documentId, controller)
@@ -299,7 +305,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  return <section className={`query-studio${focused ? ' is-focused' : ''}`} aria-label="SQL query workspace">
+  return <section className={`query-studio${touch ? ' is-touch' : ''}${focused ? ' is-focused' : ''}`} aria-label="SQL query workspace">
     <div className="query-workspace-heading"><div><StudioIcon name="code" /><h2>Query workspace</h2><span className="query-workspace-subtitle">{engineLabel}</span></div><div><span className="query-execution-mode" title="Scripts require deployment permission and write-capable credentials">{canExecuteScripts ? 'SQL scripts' : 'Read-only access'}</span><button type="button" className="query-icon-button" aria-label={focused ? 'Exit focus mode' : 'Enter focus mode'} aria-pressed={focused} title="Focus mode · Escape to exit" onClick={() => setFocused(current => !current)}><StudioIcon name="expand" /></button></div></div>
     <div className={`query-workbench ${sidebar ? '' : 'sidebar-hidden'}`} style={sidebar ? ({ '--sidebar-width':`${sidebarWidth}px` } as CSSProperties) : undefined}>
       <nav className="query-activity-bar" aria-label="Query tools">
@@ -307,7 +313,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
         <button type="button" className="query-activity-button" aria-label="Database objects" aria-pressed={sidebar && explorerView === 'objects'} title="Database objects" onClick={() => { setSidebar(!(sidebar && explorerView === 'objects')); setExplorerView('objects') }}><StudioIcon name="objects" /></button>
         <button type="button" className="query-activity-button query-activity-bottom" aria-label="Toggle results panel" aria-pressed={panelVisible} title="Toggle results panel (Ctrl+J)" onClick={togglePanel}><StudioIcon name="panel" /></button>
       </nav>
-      <QueryConnectionExplorer hidden={!sidebar} targets={targets} selected={selected} onSelectionChange={setSelected} loading={targetsLoading} onReload={() => setTargetRefresh(v => v + 1)}
+      <QueryConnectionExplorer onDone={touch ? () => setSidebar(false) : undefined} hidden={!sidebar} targets={targets} selected={selected} onSelectionChange={setSelected} loading={targetsLoading} onReload={() => setTargetRefresh(v => v + 1)}
         defaultId={defaultConnection} preferenceError={accountError} onDefaultChange={id => setPreferences(current => ({ ...current, query:withDefaultConnection(current.query, session.workspaceId, id) }))}
         onExplore={setSuggestionTarget} metadataLoading={catalogLoading} metadataReady={!!metadata} metadataError={!!catalogError} onRefreshMetadata={() => setRefresh(v => v + 1)}
         databaseObjects={<>
@@ -320,7 +326,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
         <div className="query-sidebar-title">Object explorer <button type="button" className="query-tool" aria-label="Refresh database metadata" title="Refresh database metadata" disabled={!sqlServerCatalog || catalogLoading} onClick={() => setRefresh(v => v + 1)}>↻</button></div>
         <label className="query-suggestions-label">Suggestions database<select className="select" value={suggestionTarget} disabled={!targets.length} onChange={e => setSuggestionTarget(e.target.value)}>{!targets.length && <option value="">No connections</option>}{targets.map(target => <option key={target.id} value={target.id}>{connectionDescription(target)}</option>)}</select></label>
         {suggestionConnection?.connectionContext && <div className="query-schema-details"><strong>{suggestionConnection.connectionContext.database}</strong><span>{suggestionConnection.connectionContext.server}</span></div>}
-        <p className="query-sidebar-hint">{suggestionConnection && !sqlServerCatalog ? 'Object explorer requires SQL Server.' : 'Schema for autocomplete only. Use + to insert an object.'}</p>
+        <p className="query-sidebar-hint">{suggestionConnection && !sqlServerCatalog ? 'Object explorer requires SQL Server.' : touch ? 'Use + to insert an object.' : 'Schema for autocomplete only. Use + to insert an object.'}</p>
         {catalogLoading && <p className="query-sidebar-hint" role="status">Loading database objects…</p>}
         {catalogError && <p className="query-catalog-error" role="alert">{catalogError} Keyword suggestions remain available. Refresh to retry.</p>}
         {metadata && <QueryObjectExplorer key={`${suggestionTarget}-${refresh}`} metadata={metadata} onInsert={text => getEditor()?.insert(text)} onOpenScript={openObjectScript} />}
@@ -339,9 +345,10 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
           <button type="button" className="query-icon-button query-split-documents" aria-label="Show tabs side by side" aria-pressed={paneDocumentIds.length > 1} title={paneDocumentIds.length > 1 ? "Return to one pane" : "Show SQL tabs side by side"} onClick={toggleSplit}><StudioIcon name="split" /></button>
           <button type="button" className="query-icon-button query-new-document" aria-label="New SQL query" title="New SQL query (Ctrl+Alt+N)" onClick={() => addDocument()}><StudioIcon name="plus" /></button>
         </div>
-        <div className="query-command-bar">
+        <div className={`query-command-bar${toolsOpen ? ' expanded' : ''}`}>
           <button type="button" className="query-run" disabled={!canQuery || !!executionIssue(currentDocument) || selected.length < (compareMode ? 2 : 1) || !sql.trim() || loading} onClick={() => void run()} title={compareMode ? 'Run the same SELECT on at least two connections (Ctrl+Enter / F5)' : 'Run selection or entire query (Ctrl+Enter / F5)'}>{loading ? 'Executing…' : compareMode ? position.selected ? '▶ Compare selection' : '▶ Run comparison' : position.selected ? '▶ Run selection' : '▶ Run query'}<kbd>F5</kbd></button>
           <button type="button" className="query-tool query-cancel" disabled={!loading} onClick={() => running.current.get(activeDocumentId)?.abort()} title="Cancel execution on all connections for this SQL document"><span aria-hidden="true">■</span> Cancel query</button>
+          {touch && <button type="button" className="query-tool query-tools-toggle" aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>{toolsOpen ? 'Fewer tools' : 'More tools'}</button>}
           <button type="button" className="query-tool" aria-pressed={compareMode} disabled={loading || (!compareMode && engine !== 'sqlserver')} onClick={() => { updateDocument(activeDocumentId, { compareMode:!compareMode, output:compareMode ? 'results' : 'compare', panelVisible:true, ...(!compareMode ? { editorShare:25 } : {}) }) }} title="Compare a single SELECT across connections with a row and cell diff">Compare mode</button>
           <span className="query-command-divider" />
           <button type="button" className="query-tool" aria-pressed={sidebar} aria-controls="query-explorer" onClick={() => setSidebar(current => !current)} title="Toggle connections and objects">Explorer</button>
@@ -362,7 +369,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
           {paneDocumentIds.map((id, index) => {
             const document = documents.find(document => document.id === id)!
             return <div className="query-pane-slot" key={index}>
-              <QueryDocumentPane document={document} documents={documents} targets={targets} targetsLoading={targetsLoading} targetsError={targetsError || executionIssue(document)}
+              <QueryDocumentPane touch={touch} document={document} documents={documents} targets={targets} targetsLoading={targetsLoading} targetsError={targetsError || executionIssue(document)}
                 metadata={source?.targetId === document.suggestionTarget && source.revision === refresh ? source.metadata : undefined}
                 wordWrap={wordWrap} active={id === activeDocumentId} models={editorModels.current} onUpdate={updateDocument}
                 onActivate={setActiveDocumentId} onRun={id => void run(id)} onOpenScript={openComparisonScript} onEditor={registerEditor} onShowConnections={id => { setActiveDocumentId(id); showConnections() }} />

@@ -3,7 +3,7 @@ import type { QueryComparisonOptions } from '../components/QueryComparisonResult
 
 export type QueryDocument = {
   panelVisible:boolean, editorShare:number, comparisonExpanded:boolean,
-  position:{ line:number, column:number, selected:boolean },
+  position:{ line:number, column:number, selected:boolean, range?:[number,number] },
   id:string, name:string, sql:string, savedSql:string, selected:string[], suggestionTarget:string,
   results:api.QueryTargetResult[], activeTarget:string, output:'results'|'messages'|'compare', error:string,
   editorError:string, loading:boolean, cancelled:boolean, elapsed?:number,

@@ -32,16 +32,16 @@ export type QueryMetadata = {
 }
 export type QueryEditorHandle = { getSql:() => string, getStartLine:() => number, insert:(text:string) => void, format:() => void, find:() => void, focus:() => void }
 export type QueryEditorModels = Map<string, { model:monaco.editor.ITextModel, viewState:monaco.editor.ICodeEditorViewState | null }>
-type Props = {
+export type QueryEditorProps = {
   engine:import('../connections').DatabaseEngine | 'mixed',
   documentId:string, openDocumentIds:string[],
   models:QueryEditorModels,
   initialValue:string, onChange:(value:string) => void, onRun:() => void,
   metadata?:QueryMetadata, onError:(message:string) => void,
-  onPosition:(line:number, column:number, selected:boolean) => void, wordWrap:boolean,
+  range?:[number,number], onPosition:(line:number, column:number, selected:boolean, range?:[number,number]) => void, wordWrap:boolean,
 }
 
-export default forwardRef<QueryEditorHandle, Props>(function QueryEditor(props, ref) {
+export default forwardRef<QueryEditorHandle, QueryEditorProps>(function QueryEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor>()
   const models = useRef(props.models)

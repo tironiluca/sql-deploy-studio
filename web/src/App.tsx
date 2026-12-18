@@ -39,6 +39,7 @@ export default function App(){
 }
 
 function WorkspaceApp(){
+  const {session}=useWorkspace()
   const {preferences:appPreferences}=useAppPreferences()
   // An address without a page opens the user's start page; an unknown saved page falls back to connections.
   const startPage:AppPage = isAppPage(appPreferences.startPage) ? appPreferences.startPage : 'targets'
@@ -114,7 +115,7 @@ function WorkspaceApp(){
   return (
     <div className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-to-content" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to content</a>
-      <AppNavigation page={tab} collapsed={sidebarCollapsed} mobileOpen={mobileNavigationOpen} onNavigate={navigate}
+      <AppNavigation browserSession={session.browserSession} page={tab} collapsed={sidebarCollapsed} mobileOpen={mobileNavigationOpen} onNavigate={navigate}
         onToggleCollapsed={() => setSidebarCollapsed(value => !value)} onCloseMobile={closeMobileNavigation} />
       <div className="app-workspace">
         <header className="workspace-header">

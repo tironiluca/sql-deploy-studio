@@ -415,3 +415,24 @@
   .query-grid-toolbar { gap:4px; padding:4px }
   .query-empty-shortcut { display:block; margin:6px 0 10px }
 }
+
+/* Keep execution and target selection visible with a mobile keyboard. */
+.is-touch .query-command-bar:not(.expanded) > :not(.query-run,.query-cancel,.query-tools-toggle),
+.is-touch .query-cancel:disabled, .is-touch .query-run kbd, .is-touch .query-status-hint { display:none }
+.query-studio.is-touch :is(.query-run,.query-tool,.query-sidebar-tab,.query-document-tab) { min-height:44px; font-size:14px }
+.query-studio.is-touch :is(.query-document-close,.query-icon-button) { width:42px; height:44px }
+.is-touch .query-tools-toggle { margin-left:auto }
+.touch-query-editor { display:flex; flex-direction:column; height:100% }
+.touch-query-editor form { display:flex; align-items:center; gap:4px; padding-inline:6px }
+.touch-query-editor form input { flex:1; min-width:0; font-size:16px }
+.touch-query-editor textarea {
+  flex:1; min-height:0; resize:none; padding:12px; border:0; border-radius:0;
+  background:var(--code-bg); color:var(--text); font:16px/1.5 ui-monospace, monospace; tab-size:4;
+}
+.touch-query-editor textarea:focus { outline:2px solid var(--accent); outline-offset:-2px }
+.is-touch .query-results-empty > span:has(kbd) { display:none }
+.is-touch .query-breadcrumbs { flex-wrap:wrap; gap:4px 8px; padding-inline:10px }
+.is-touch .query-document-context { white-space:normal; overflow-wrap:anywhere }
+.is-touch .query-execution-connections { gap:0 6px }
+.is-touch .query-execution-connections > div { flex:1 }
+.is-touch .query-execution-connections > button { font-size:13px }

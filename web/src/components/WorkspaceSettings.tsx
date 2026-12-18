@@ -30,6 +30,7 @@ function WorkspaceSharing() {
   const permissions=selected?.permissions ?? ''
   const manage=project && hasWorkspacePermission(permissions,'ManageMembers')
   const canShare=session.directorySharingAvailable!==false
+  const canAddMembers=canShare || session.browserSession
   async function loadMembers(){setMembers(await apiFetch('/api/workspace/members'))}
   useEffect(()=>{if(manage)loadMembers().catch(e=>setError(e.message))},[manage])
   async function create(e:React.FormEvent){
@@ -72,19 +73,20 @@ function WorkspaceSharing() {
         {canShare && kind!=='owner' ? 'Create and share workspace' : 'Create project'}
       </button>
     </form>
-    {!canShare && <p className="hint">Active Directory sharing is available in shared Windows hosting, not standalone mode.</p>}
+    {session.browserSession && <p className="hint">Your SQL Deploy user ID is <code style={{overflowWrap:'anywhere'}}>{session.userId}</code>. Share this ID with a project administrator to join a project.</p>}
+    {!canAddMembers && <p className="hint">Active Directory sharing is available in shared Windows hosting, not standalone mode.</p>}
     {canShare && kind!=='owner' && <p id="new-project-access-hint" className="hint">{kind==='account'
       ? 'The colleague must already have signed in once. Use their full Windows sign-in.'
       : 'Only members of this AD security group who can sign in to the app get access.'}</p>}
     {created && <div className="connection-actions"><p role="status">Workspace {created.name} created.</p>
       <button type="button" className="btn nav-button" onClick={()=>select(created.workspaceId)}>Open {created.name}</button></div>}
-    {project && canShare && !manage && <p className="hint">Ask a project administrator to manage access to {selected?.name}.</p>}
-    {manage && canShare && <><h4>Project members</h4><p className="hint">A colleague must sign in once before you can add their Windows account.</p>
-      <form onSubmit={saveMember} className="connection-actions"><label>Windows account<input className="input" value={user} onChange={e=>setUser(e.target.value)} placeholder="DOMAIN\user"/></label>
+    {project && canAddMembers && !manage && <p className="hint">Ask a project administrator to manage access to {selected?.name}.</p>}
+    {manage && canAddMembers && <><h4>Project members</h4><p className="hint">{session.browserSession ? 'Ask your colleague for the user ID shown in their workspace settings.' : 'A colleague must sign in once before you can add their Windows account.'}</p>
+      <form onSubmit={saveMember} className="connection-actions"><label>{session.browserSession ? 'SQL Deploy user ID' : 'Windows account'}<input className="input" value={user} onChange={e=>setUser(e.target.value)} placeholder={session.browserSession ? 'User ID' : 'DOMAIN\\user'}/></label>
         <label>Project role<select className="select" value={role} onChange={e=>setRole(e.target.value)}>{projectRoles.map(r=><option key={r}>{r}</option>)}</select></label>
         <button className="btn" disabled={busy || !user.trim()}>Save member</button></form>
       <table className="table"><thead><tr><th>Account</th><th>Permissions</th><th>Action</th></tr></thead><tbody>{members.map(member=><tr key={member.id}><td>{member.name}</td><td>{member.permissions}</td><td><OwnershipReviewAction label="Review member removal" request={{action:'RemoveMember',userId:member.id}} onApplied={loadMembers}/></td></tr>)}</tbody></table></>}
-    {manage && <>{canShare && <ProjectGroupSettings/>}<EnvironmentPolicySettings/></>}
+    {manage && <>{canShare && <ProjectGroupSettings/>}<EnvironmentPolicySettings allowGroups={canShare}/></>}
     {(permissions==='All' || session.isAdministrator) && <OwnershipSettings members={members}/>}
     {session.canMigrateLegacy && <><h4>Legacy workspace</h4>
       {session.legacyDestroyed ? <p role="status">Legacy workspace was removed. Its imported contents are in My workspace.</p>

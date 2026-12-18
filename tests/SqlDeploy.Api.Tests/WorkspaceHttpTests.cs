@@ -26,6 +26,48 @@ namespace SqlDeploy.Api.Tests;
 public sealed partial class WorkspaceHttpTests
 {
     [Fact]
+    public async Task BrowserProjectsRequireExistingBrowserUserIdsAndRejectWindowsGroupRules()
+    {
+        var directory = new DisabledGroupDirectory();
+        using var database = new TestAppDb(directory);
+        using var folder = new TempFolder();
+        await using var app = await StartApp(database, folder, TestAppDb.NewCrypto(), directory);
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            HttpClient Client(string name, bool browser)
+            {
+                var client = new HttpClient { BaseAddress = new Uri(address) };
+                client.DefaultRequestHeaders.Add("X-Test-User", name);
+                if (browser) client.DefaultRequestHeaders.Add("X-Test-Browser", "true");
+                return client;
+            }
+            using var owner = Client("Owner", true);
+            using var member = Client("Member", true);
+            using var windows = Client("Member", false);
+            var browserSession = await member.GetFromJsonAsync<JsonElement>("/api/workspace/session");
+            var windowsSession = await windows.GetFromJsonAsync<JsonElement>("/api/workspace/session");
+            Assert.True(browserSession.GetProperty("browserSession").GetBoolean());
+            Assert.False(browserSession.GetProperty("directorySharingAvailable").GetBoolean());
+            var created = await owner.PostAsJsonAsync("/api/workspace/projects", new { name = "Shared" });
+            created.EnsureSuccessStatusCode();
+            var scope = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("workspaceId").GetString()!;
+            foreach (var client in new[] { owner, member, windows }) client.DefaultRequestHeaders.Add("X-SqlDeploy-Workspace", scope);
+            Task<HttpResponseMessage> Grant(string userName) =>
+                owner.PutAsJsonAsync("/api/workspace/members", new { userName, role = "Viewer" });
+            Assert.Equal(HttpStatusCode.BadRequest, (await Grant("Member")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Grant(windowsSession.GetProperty("userId").GetString()!)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await member.GetAsync("/api/targets")).StatusCode);
+            (await Grant(browserSession.GetProperty("userId").GetString()!)).EnsureSuccessStatusCode();
+            (await member.GetAsync("/api/targets")).EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.Forbidden, (await windows.GetAsync("/api/targets")).StatusCode);
+            var rules = new PolicyRules(ApproverGroups: ["WindowsGroup"]);
+            Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/environment-policies", new { environment = "prod", rules })).StatusCode);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
     public async Task WindowsGroupProjectsAndEnvironmentActionsAreRecheckedOnRealHttpRequests()
     {
         const string roleSid="S-1-5-21-111-222-333-1001",environmentSid="S-1-5-21-111-222-333-1002";
@@ -431,6 +473,11 @@ public sealed partial class WorkspaceHttpTests
         {
             var name=Request.Headers["X-Test-User"].ToString();
             if(string.IsNullOrWhiteSpace(name))return Task.FromResult(AuthenticateResult.NoResult());
+            if (Request.Headers["X-Test-Browser"] == "true")
+            {
+                var browser = new ClaimsIdentity([new(ClaimTypes.Name, name), new(ClaimTypes.NameIdentifier, name, "string", "oidc")], BrowserSignIn.Scheme);
+                return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(browser), "Test")));
+            }
             var identity=new ClaimsIdentity([new(ClaimTypes.Name,name),new(ClaimTypes.NameIdentifier,name,"string","test"),new("admin",name=="Alice"?"true":"false"),
                 new("approver", Request.Headers["X-Test-CanApprove"].ToString() == "false" ? "false" : "true")],"Test");
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity),"Test")));

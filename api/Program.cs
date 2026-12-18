@@ -47,16 +47,18 @@ var appDbDir = Path.GetDirectoryName(appDbBuilder.DataSource);
 if (!string.IsNullOrEmpty(appDbDir)) Directory.CreateDirectory(appDbDir);
 builder.Services.AddDbContextFactory<AppDbContext>(opt => opt.UseSqlite(appDbConnectionString));
 builder.Services.AddScoped<WorkspaceAccess>();
+var browser = StandaloneHost.Enabled ? null : BrowserSignIn.Read(builder.Configuration);
 if (StandaloneHost.Enabled)
 {
     if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Standalone SQL Deploy Studio requires Windows.");
     builder.Services.AddSingleton(StandaloneHost.OpenKey(appDbBuilder.DataSource));
-    builder.Services.AddSingleton<IWindowsGroupDirectory, StandaloneGroupDirectory>();
+    builder.Services.AddSingleton<IWindowsGroupDirectory, DisabledGroupDirectory>();
 }
 else
 {
     builder.Services.AddSingleton<CryptoService>();
-    builder.Services.AddSingleton<IWindowsGroupDirectory, WindowsGroupDirectory>();
+    if (browser is null) builder.Services.AddSingleton<IWindowsGroupDirectory, WindowsGroupDirectory>();
+    else builder.Services.AddSingleton<IWindowsGroupDirectory, DisabledGroupDirectory>();
 }
 builder.Services.AddScoped<LegacyWorkspaceService>();
 builder.Services.AddScoped(sp => {
@@ -125,7 +127,7 @@ builder.Services.AddResponseCompression(options =>
     options.Providers.Add<GzipCompressionProvider>();
 });
 
-var interactiveScheme = StandaloneHost.Enabled ? StandaloneSession.Scheme : NegotiateDefaults.AuthenticationScheme;
+var interactiveScheme = StandaloneHost.Enabled ? StandaloneSession.Scheme : browser is null ? NegotiateDefaults.AuthenticationScheme : BrowserSignIn.Scheme;
 var authentication = builder.Services.AddAuthentication("Application")
     .AddPolicyScheme("Application", "Interactive or scoped automation", options =>
         options.ForwardDefaultSelector = context => HasBearerToken(context) ? AutomationAccess.Scheme : interactiveScheme)
@@ -143,6 +145,10 @@ if (StandaloneHost.Enabled)
         options.AddPolicy("CanApprove", owner);
         options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
     });
+}
+else if (browser is not null)
+{
+    browser.Register(authentication);
 }
 else
 {
@@ -190,7 +196,8 @@ using (var scope = app.Services.CreateScope())
     await WorkspaceBootstrap.MigrateSecretsAsync(db);
 }
 
-if (!StandaloneHost.Enabled && app.Environment.IsDevelopment())
+if (browser is not null) app.Use(browser.RequireHttps);
+if (browser is null && !StandaloneHost.Enabled && app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -208,6 +215,7 @@ if (StandaloneHost.Enabled)
 app.UseRouting();
 app.UseAuthentication();
 app.Use(async(context,next)=>{if(HasBearerToken(context) && context.User.Identity?.AuthenticationType!=AutomationAccess.Scheme){context.Response.StatusCode=401;return;}await next();});
+if (browser is not null) app.Use(browser.BrowserRequests);
 app.UseAuthorization();
 app.UseMiddleware<WorkspaceMiddleware>();
 
@@ -225,7 +233,7 @@ if (!StandaloneHost.Enabled)
 }
 
 app.MapControllers();
-app.MapHub<LogsHub>("/hubs/logs");
+app.MapHub<LogsHub>("/hubs/logs", options => options.CloseOnAuthenticationExpiration = browser is not null);
 if (StandaloneHost.Enabled)
 {
     await using var standaloneApp = app;

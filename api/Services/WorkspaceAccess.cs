@@ -61,7 +61,7 @@ public sealed class WorkspaceAccess(IConfiguration configuration)
             Workspaces=[new(WorkspaceId,project.Name,Permissions)];return;
         }
         IsAdministrator = (await authorization.AuthorizeAsync(http.User, "CanAdminister")).Succeeded;
-        CanMigrateLegacy = LegacyWorkspaceService.IsMigrationUser(http.User, configuration["Authorization:LegacyMigrationAccount"]);
+        CanMigrateLegacy = !Authorization.BrowserSignIn.IsBrowser(http.User) && LegacyWorkspaceService.IsMigrationUser(http.User, configuration["Authorization:LegacyMigrationAccount"]);
         var legacyState = await db.LegacyWorkspaceStates.AsNoTracking().SingleOrDefaultAsync(http.RequestAborted);
         LegacyImported = legacyState is not null;
         LegacyDestroyed = legacyState?.DestroyedAtUtc is not null;

@@ -50,6 +50,7 @@ function Icon({ path }: { path: string }) {
 }
 
 interface Props {
+  browserSession?:boolean
   page: AppPage
   collapsed: boolean
   mobileOpen: boolean
@@ -58,7 +59,7 @@ interface Props {
   onCloseMobile: () => void
 }
 
-export default function AppNavigation({ page, collapsed, mobileOpen, onNavigate, onToggleCollapsed, onCloseMobile }: Props) {
+export default function AppNavigation({ browserSession, page, collapsed, mobileOpen, onNavigate, onToggleCollapsed, onCloseMobile }: Props) {
   const drawer = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -95,6 +96,18 @@ export default function AppNavigation({ page, collapsed, mobileOpen, onNavigate,
     </div>
   }
 
+  const signOut = browserSession && <form method="post" action="/auth/sign-out" onSubmit={() => {
+    if ('BroadcastChannel' in window) {
+      const channel = new BroadcastChannel('sql-deploy-session')
+      channel.postMessage('sign-out')
+      channel.close()
+    }
+  }}>
+    <button className="sidebar-link" aria-label="Sign out" title="Sign out">
+      <Icon path="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5" /><span className="sidebar-link-label">Sign out</span>
+    </button>
+  </form>
+
   function menu(mobile = false) {
     return <nav className="sidebar-menu" aria-label="Main navigation">
       {navigationGroups.map(group => <section className="sidebar-group" key={group.label} aria-label={group.label}>
@@ -114,6 +127,7 @@ export default function AppNavigation({ page, collapsed, mobileOpen, onNavigate,
       {brand()}
       {menu()}
       <div className="sidebar-footer">
+        {signOut}
         <button type="button" className="sidebar-collapse" onClick={onToggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : undefined}>
           <Icon path={collapsed ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} /><span className="sidebar-link-label">Collapse sidebar</span>
         </button>
@@ -123,6 +137,7 @@ export default function AppNavigation({ page, collapsed, mobileOpen, onNavigate,
       <div className="navigation-drawer-content">
         {brand(true)}
         {menu(true)}
+        {signOut && <div className="sidebar-footer">{signOut}</div>}
       </div>
     </dialog>
   </>

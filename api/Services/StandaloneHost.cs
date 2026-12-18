@@ -113,11 +113,11 @@ internal static class StandaloneHost
     }
 }
 
-internal sealed class StandaloneGroupDirectory : IWindowsGroupDirectory
+internal sealed class DisabledGroupDirectory : IWindowsGroupDirectory
 {
     public Task<IReadOnlySet<string>> GroupsAsync(AppUser user, CancellationToken ct = default)
         => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
     public Task<string> ResolveGroupSidAsync(string group, CancellationToken ct = default)
-        => Task.FromException<string>(new InvalidOperationException("Windows group grants are available in shared hosting mode."));
+        => Task.FromException<string>(new InvalidOperationException("Windows group grants require shared Windows authentication."));
 }

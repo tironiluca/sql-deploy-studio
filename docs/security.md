@@ -51,9 +51,17 @@ keep the two apart. A restore writes the key to `recovered-key.b64`, readable on
 by the operating-system account that ran it. Move it into the key store you use
 for `SQLDEPLOY_ENCRYPTION_KEY` and delete the file.
 
+## Hosted browser sign-in
+
+[Android and hosted browser setup](android.md) describes the optional
+`Authorization:Mode=OpenIdConnect` mode, its role claims, single HTTPS origin,
+cookie lifetime and account isolation. Browser accounts use the issuer and
+subject from a validated ID token. Sign-out clears the local cookie. It does
+not revoke an already issued cookie elsewhere or end the provider session.
+
 ## Authentication & authorization — Windows Integrated Auth
 
-This section covers shared hosting. The [standalone Windows package](standalone.md)
+This section covers the default Windows mode for shared hosting. The [standalone Windows package](standalone.md)
 listens on loopback and uses a private session link that expires when the process
 stops. Its stored credential key is protected by Windows DPAPI for the current
 Windows user.
