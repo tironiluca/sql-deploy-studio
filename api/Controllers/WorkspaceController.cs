@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SqlDeploy.Api.Authorization;
 using SqlDeploy.Api.Models;
 using SqlDeploy.Api.Persistence;
 using SqlDeploy.Api.Services;
@@ -12,7 +13,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
 {
     [HttpGet("session")]
     public IActionResult Session() => Ok(new WorkspaceSession(access.UserId, User.Identity?.Name ?? "", access.WorkspaceId,
-        access.IsAdministrator, access.Workspaces, access.CanMigrateLegacy, access.LegacyImported, access.LegacyDestroyed));
+        access.IsAdministrator, access.Workspaces, access.CanMigrateLegacy, access.LegacyImported, access.LegacyDestroyed, !StandaloneSession.IsOwner(User)));
 
     [HttpPost("legacy/import")]
     public IActionResult ImportLegacy([FromServices] LegacyWorkspaceService legacy)
@@ -34,17 +35,69 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
         { return Conflict(new { message = "Legacy migration files could not be removed. Check file access and retry." }); }
     }
 
-    public sealed record NewProject(string Name);
+    public sealed record InitialProjectAccess(string Kind, string Principal, string Role);
+    public sealed record NewProject(string Name, InitialProjectAccess? InitialAccess = null);
     [HttpPost("projects")]
-    public async Task<IActionResult> CreateProject(NewProject request)
+    public async Task<IActionResult> CreateProject(NewProject request, [FromServices] IWindowsGroupDirectory directory, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 100) return BadRequest(new { message = "Use a project name of 1 to 100 characters." });
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 100)
+            return BadRequest(new { message = "Use a project name of 1 to 100 characters." });
+        if (User.Identity?.AuthenticationType == AutomationAccess.Scheme) return Forbid();
+
         var project = new Project { Name = request.Name.Trim() };
-        db.Projects.Add(project);
-        db.ProjectMemberships.Add(new ProjectMembership { ProjectId = project.Id, UserId = access.UserId, Permissions = WorkspacePermission.All });
-        db.AuditEvents.Add(new AuditEvent { Action = "CreateProject", ResourceType = "Project", ResourceId = project.Id.ToString(), ActorUserId = access.UserId });
-        await db.SaveChangesAsync();
-        return Ok(new { project.Id, project.Name, workspaceId = "project:" + project.Id });
+        var workspaceId = "project:" + project.Id;
+        // The entire new workspace and its first grants are saved together. No writes
+        // are made to the selected workspace or to users' personal resources.
+        await using var system = await factory.CreateDbContextAsync(ct);
+        ProjectMembership? colleague = null;
+        ProjectGroupGrant? group = null;
+        if (request.InitialAccess is { } grant)
+        {
+            if (StandaloneSession.IsOwner(User))
+                return BadRequest(new { message = "Active Directory sharing requires shared Windows hosting." });
+            if (string.IsNullOrWhiteSpace(grant.Principal) || grant.Principal.Length > 256 ||
+                string.IsNullOrWhiteSpace(grant.Role) || !ProjectAuthorization.Roles.TryGetValue(grant.Role, out var permissions))
+                return BadRequest(new { message = "Choose a Windows account or security group and a supported project role." });
+            var principal = grant.Principal.Trim();
+            if (grant.Kind == "account")
+            {
+                var parts = principal.Split('\\');
+                if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace))
+                    return BadRequest(new { message = "Enter the colleague's Windows sign-in as DOMAIN\\username." });
+                var name = principal.ToUpperInvariant();
+                var users = await system.Users.AsNoTracking().Where(u => !u.Disabled && u.DisplayName.ToUpper() == name)
+                    .Take(2).ToListAsync(ct);
+                if (users.Count != 1 || AutomationAccess.IsService(users[0]) || users[0].Id == access.UserId)
+                    return BadRequest(new { message = "Choose a different, enabled Windows account that has signed in to SQL Deploy Studio once." });
+                colleague = new ProjectMembership { ProjectId = project.Id, UserId = users[0].Id, Permissions = permissions };
+            }
+            else if (grant.Kind == "group")
+            {
+                string sid;
+                try { sid = await directory.ResolveGroupSidAsync(principal, ct); }
+                catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+                if (!WindowsGroupDirectory.IsSid(sid))
+                    return BadRequest(new { message = "The directory did not return a security-group SID." });
+                group = new ProjectGroupGrant { ProjectId = project.Id, GroupSid = sid, GroupName = principal, Permissions = permissions };
+            }
+            else return BadRequest(new { message = "Choose whether to share with a Windows account or an AD security group." });
+        }
+
+        system.Projects.Add(project);
+        system.ProjectMemberships.Add(new ProjectMembership { ProjectId = project.Id, UserId = access.UserId, Permissions = WorkspacePermission.All });
+        system.AuditEvents.Add(new AuditEvent { WorkspaceId = workspaceId, Action = "CreateProject", ResourceType = "Project", ResourceId = project.Id.ToString(), ActorUserId = access.UserId });
+        if (colleague is not null)
+        {
+            system.ProjectMemberships.Add(colleague);
+            system.AuditEvents.Add(new AuditEvent { WorkspaceId = workspaceId, Action = "SetMembership", ResourceType = "User", ResourceId = colleague.UserId.ToString(), ActorUserId = access.UserId });
+        }
+        if (group is not null)
+        {
+            system.ProjectGroupGrants.Add(group);
+            system.AuditEvents.Add(new AuditEvent { WorkspaceId = workspaceId, Action = "MapProjectWindowsGroup", ResourceType = "ProjectGroup", ResourceId = project.Id + ":" + group.GroupSid, ActorUserId = access.UserId });
+        }
+        await system.SaveChangesAsync(ct);
+        return Ok(new { project.Id, project.Name, workspaceId });
     }
 
     private Guid? ProjectId => access.WorkspaceId.StartsWith("project:") && Guid.TryParse(access.WorkspaceId[8..], out var id) ? id : null;

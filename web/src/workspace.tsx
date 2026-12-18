@@ -3,7 +3,7 @@ import { apiFetch, setActiveWorkspace } from './api'
 import { APP_PREFERENCE_KEY, normalizeAppPreferences } from './appPreferences'
 
 export type Workspace = { id:string, name:string, permissions:string }
-export type Session = { userId:string, name:string, workspaceId:string, isAdministrator:boolean, workspaces:Workspace[], canMigrateLegacy?:boolean, legacyImported?:boolean, legacyDestroyed?:boolean }
+export type Session = { userId:string, name:string, workspaceId:string, isAdministrator:boolean, workspaces:Workspace[], canMigrateLegacy?:boolean, legacyImported?:boolean, legacyDestroyed?:boolean, directorySharingAvailable?:boolean }
 const WorkspaceContext = createContext<{ session:Session, select:(id:string)=>void, reload:()=>Promise<void> } | null>(null)
 
 export function WorkspaceProvider({children}:{children:ReactNode}) {
