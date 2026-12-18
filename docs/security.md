@@ -53,6 +53,11 @@ for `SQLDEPLOY_ENCRYPTION_KEY` and delete the file.
 
 ## Authentication & authorization — Windows Integrated Auth
 
+This section covers shared hosting. The [standalone Windows package](standalone.md)
+listens on loopback and uses a private session link that expires when the process
+stops. Its stored credential key is protected by Windows DPAPI for the current
+Windows user.
+
 Every endpoint (controllers and the `/hubs/logs` SignalR hub) requires an
 authenticated Windows identity by default, via `Microsoft.AspNetCore
 .Authentication.Negotiate` and an `AuthorizationOptions.FallbackPolicy` of

@@ -20,7 +20,7 @@ server configuration.
 
 ## Prerequisites (on the Windows Server)
 
-1. **ASP.NET Core 8.0 Hosting Bundle** installed (includes the ASP.NET Core
+1. **ASP.NET Core 10.0 Hosting Bundle** installed (includes the ASP.NET Core
    Module v2 — ANCM — and the shared runtime for a framework-dependent
    deploy). Download from the .NET download page; a server reboot or IIS
    restart (`net stop was /y && net start w3svc`) is required after

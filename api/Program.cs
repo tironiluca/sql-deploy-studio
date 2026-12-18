@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -12,7 +13,8 @@ using SqlDeploy.Api.Persistence;
 using SqlDeploy.Api.Services;
 
 if(args.FirstOrDefault()=="maintenance"){Environment.ExitCode=MaintenanceCli.Run(args.Skip(1).ToArray());return;}
-var builder = WebApplication.CreateBuilder(args);
+using var dataLock = StandaloneHost.Enabled ? StandaloneHost.LockDataDirectory() : null;
+var builder = StandaloneHost.Enabled ? StandaloneHost.CreateBuilder(args) : WebApplication.CreateBuilder(args);
 
 // Serilog. Sinks (Console + rolling File) come entirely from appsettings.json's
 // Serilog:WriteTo section via ReadFrom.Configuration - they used to also be
@@ -37,13 +39,25 @@ builder.Host.UseSerilog();
 // ASP.NET Core's service-provider validation (only enforced in Development,
 // which is exactly why this stayed hidden until tested with
 // ASPNETCORE_ENVIRONMENT=Development).
-var appDbConnectionString = builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=app.db";
+var appDbConnectionString = StandaloneHost.Enabled
+    ? new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(StandaloneHost.DataDirectory, "data", "app.db") }.ToString()
+    : builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=app.db";
 var appDbBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(appDbConnectionString);
 var appDbDir = Path.GetDirectoryName(appDbBuilder.DataSource);
 if (!string.IsNullOrEmpty(appDbDir)) Directory.CreateDirectory(appDbDir);
 builder.Services.AddDbContextFactory<AppDbContext>(opt => opt.UseSqlite(appDbConnectionString));
 builder.Services.AddScoped<WorkspaceAccess>();
-builder.Services.AddSingleton<IWindowsGroupDirectory,WindowsGroupDirectory>();
+if (StandaloneHost.Enabled)
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Standalone SQL Deploy Studio requires Windows.");
+    builder.Services.AddSingleton(StandaloneHost.OpenKey(appDbBuilder.DataSource));
+    builder.Services.AddSingleton<IWindowsGroupDirectory, StandaloneGroupDirectory>();
+}
+else
+{
+    builder.Services.AddSingleton<CryptoService>();
+    builder.Services.AddSingleton<IWindowsGroupDirectory, WindowsGroupDirectory>();
+}
 builder.Services.AddScoped<LegacyWorkspaceService>();
 builder.Services.AddScoped(sp => {
     var db = sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext();
@@ -62,7 +76,6 @@ builder.Services.AddSingleton<MigrationParser>();
 builder.Services.AddSingleton<DeploymentPlanner>();
 builder.Services.AddSingleton<MigrationRunner>();
 builder.Services.AddSingleton<DeploymentService>();
-builder.Services.AddSingleton<CryptoService>();
 builder.Services.AddSingleton<DeploymentWorkStore>();
 builder.Services.AddSingleton<DeploymentStepJournal>();
 builder.Services.AddSingleton<DeploymentWorkSignal>();
@@ -112,53 +125,49 @@ builder.Services.AddResponseCompression(options =>
     options.Providers.Add<GzipCompressionProvider>();
 });
 
-// Windows Integrated Auth: this tool runs arbitrary SQL against every
-// registered target, so every endpoint requires an authenticated Windows
-// identity by default (FallbackPolicy) rather than opting in per-controller.
-// On Linux (this API's Docker image) Negotiate authenticates via NTLM out of
-// the box; real Kerberos SSO additionally needs the container joined to the
-// domain (or a keytab) - see docs/security.md.
-builder.Services.AddAuthentication(options=>{options.DefaultScheme="Application";options.DefaultChallengeScheme="Application";})
-    .AddPolicyScheme("Application","Windows or scoped automation",options=>options.ForwardDefaultSelector=context=>context.Request.Headers.Authorization.ToString().StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase)?AutomationAccess.Scheme:NegotiateDefaults.AuthenticationScheme)
-    .AddNegotiate().AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions,AutomationAuthenticationHandler>(AutomationAccess.Scheme,_=>{});
-
-// Access is further restricted to a single AD group (Authorization:RequiredGroup)
-// rather than "any authenticated Windows user" - see WindowsGroupRequirement
-// for why this can't just be AuthorizationPolicyBuilder.RequireRole(), and
-// docs/security.md for why this only works when hosted on IIS/Windows.
-var requiredGroup = builder.Configuration["Authorization:RequiredGroup"];
-if (string.IsNullOrWhiteSpace(requiredGroup))
+var interactiveScheme = StandaloneHost.Enabled ? StandaloneSession.Scheme : NegotiateDefaults.AuthenticationScheme;
+var authentication = builder.Services.AddAuthentication("Application")
+    .AddPolicyScheme("Application", "Interactive or scoped automation", options =>
+        options.ForwardDefaultSelector = context => HasBearerToken(context) ? AutomationAccess.Scheme : interactiveScheme)
+    .AddScheme<AuthenticationSchemeOptions, AutomationAuthenticationHandler>(AutomationAccess.Scheme, _ => { });
+if (StandaloneHost.Enabled)
 {
-    throw new InvalidOperationException(
-        "Authorization:RequiredGroup must be set - see docs/security.md.");
+    builder.Services.AddSingleton<StandaloneSession>();
+    authentication.AddScheme<AuthenticationSchemeOptions, StandaloneAuthenticationHandler>(StandaloneSession.Scheme, _ => { });
+    builder.Services.AddAuthorization(options =>
+    {
+        var owner = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireAssertion(context =>
+            StandaloneSession.IsOwner(context.User)).Build();
+        options.AddPolicy("CanAdminister", owner);
+        options.AddPolicy("ApplicationAccess", owner);
+        options.AddPolicy("CanApprove", owner);
+        options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+    });
 }
-// Approving/rejecting a pending deployment is further restricted to its own
-// AD group (Authorization:ApproverGroup) rather than "anyone in
-// RequiredGroup", so the two can be split later (e.g. a broader group that
-// can view/request vs. a narrower one that can approve Prod). It falls back
-// to RequiredGroup when no separate approver group is
-// configured.
-// The named CanApprove policy intentionally checks the approver group itself.
-// It is the authority for the approve/reject operation; this also makes a
-// dedicated approver group usable without relying on how the fallback policy
-// is composed by a particular host.
-var approverGroup = builder.Configuration["Authorization:ApproverGroup"];
-var administratorGroup = builder.Configuration["Authorization:AdministratorGroup"];
-if (string.IsNullOrWhiteSpace(administratorGroup)) throw new InvalidOperationException("Authorization:AdministratorGroup must be configured for legacy resource administration.");
-if (string.IsNullOrWhiteSpace(approverGroup)) approverGroup = requiredGroup;
-builder.Services.AddSingleton<IAuthorizationHandler, WindowsGroupHandler>();
-builder.Services.AddAuthorization(options =>
+else
 {
-    options.AddPolicy("CanAdminister", policy => policy.RequireAuthenticatedUser().AddRequirements(new WindowsGroupRequirement(administratorGroup)));
-    options.AddPolicy("ApplicationAccess", policy => policy.RequireAuthenticatedUser().AddRequirements(new WindowsGroupRequirement(requiredGroup)));
-    options.FallbackPolicy = new AuthorizationPolicyBuilder()
-        .RequireAuthenticatedUser()
-        .RequireAssertion(context=>context.User.Identity?.AuthenticationType==AutomationAccess.Scheme || WindowsGroupHandler.IsMember(context.User,requiredGroup))
-        .Build();
-    options.AddPolicy("CanApprove", policy => policy
-        .RequireAuthenticatedUser()
-        .AddRequirements(new WindowsGroupRequirement(approverGroup)));
-});
+    authentication.AddNegotiate();
+    var requiredGroup = builder.Configuration["Authorization:RequiredGroup"];
+    if (string.IsNullOrWhiteSpace(requiredGroup))
+        throw new InvalidOperationException("Authorization:RequiredGroup must be set - see docs/security.md.");
+    var administratorGroup = builder.Configuration["Authorization:AdministratorGroup"];
+    if (string.IsNullOrWhiteSpace(administratorGroup))
+        throw new InvalidOperationException("Authorization:AdministratorGroup must be configured for legacy resource administration.");
+    var approverGroup = builder.Configuration["Authorization:ApproverGroup"];
+    if (string.IsNullOrWhiteSpace(approverGroup)) approverGroup = requiredGroup;
+
+    builder.Services.AddSingleton<IAuthorizationHandler, WindowsGroupHandler>();
+    builder.Services.AddAuthorization(options =>
+    {
+        options.AddPolicy("CanAdminister", policy => policy.RequireAuthenticatedUser().AddRequirements(new WindowsGroupRequirement(administratorGroup)));
+        options.AddPolicy("ApplicationAccess", policy => policy.RequireAuthenticatedUser().AddRequirements(new WindowsGroupRequirement(requiredGroup)));
+        options.FallbackPolicy = new AuthorizationPolicyBuilder()
+            .RequireAuthenticatedUser()
+            .RequireAssertion(context => context.User.Identity?.AuthenticationType == AutomationAccess.Scheme || WindowsGroupHandler.IsMember(context.User, requiredGroup))
+            .Build();
+        options.AddPolicy("CanApprove", policy => policy.RequireAuthenticatedUser().AddRequirements(new WindowsGroupRequirement(approverGroup)));
+    });
+}
 
 var app = builder.Build();
 
@@ -181,7 +190,7 @@ using (var scope = app.Services.CreateScope())
     await WorkspaceBootstrap.MigrateSecretsAsync(db);
 }
 
-if (app.Environment.IsDevelopment())
+if (!StandaloneHost.Enabled && app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -190,9 +199,15 @@ if (app.Environment.IsDevelopment())
 app.UseSerilogRequestLogging();
 app.Use(async(context,next)=>{context.Response.Headers["X-SqlDeploy-Correlation"]=System.Diagnostics.Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");await next();});
 app.UseResponseCompression();
+if (StandaloneHost.Enabled)
+{
+    app.Use(StandaloneHost.RequireLocalRequest);
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 app.UseRouting();
 app.UseAuthentication();
-app.Use(async(context,next)=>{if(context.Request.Headers.Authorization.ToString().StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase) && context.User.Identity?.AuthenticationType!=AutomationAccess.Scheme){context.Response.StatusCode=401;return;}await next();});
+app.Use(async(context,next)=>{if(HasBearerToken(context) && context.User.Identity?.AuthenticationType!=AutomationAccess.Scheme){context.Response.StatusCode=401;return;}await next();});
 app.UseAuthorization();
 app.UseMiddleware<WorkspaceMiddleware>();
 
@@ -203,9 +218,25 @@ app.UseMiddleware<WorkspaceMiddleware>();
 // common placement before UseRouting) specifically so the FallbackPolicy
 // still gates these static requests too, since there's no matching
 // controller/hub endpoint for them to attach authorization metadata to.
-app.UseDefaultFiles();
-app.UseStaticFiles();
+if (!StandaloneHost.Enabled)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 
 app.MapControllers();
 app.MapHub<LogsHub>("/hubs/logs");
-app.Run();
+if (StandaloneHost.Enabled)
+{
+    await using var standaloneApp = app;
+    await app.StartAsync();
+    StandaloneHost.OpenBrowser(app);
+    await app.WaitForShutdownAsync();
+}
+else
+{
+    await app.RunAsync();
+}
+
+static bool HasBearerToken(HttpContext context) =>
+    context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);

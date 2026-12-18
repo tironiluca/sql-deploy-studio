@@ -10,6 +10,7 @@ import DeploymentSteps from '../components/DeploymentSteps'
 import HistoryReconciliation from '../components/HistoryReconciliation'
 import DeploymentExecutionPanel, { statusColor } from '../components/DeploymentExecutionPanel'
 import { errorMessage } from '../errors'
+import { standaloneSessionHeaders } from '../standaloneSession'
 import '../styles/execution.css'
 
 export default function HistoryPage({ initialDeploymentId, onOpenApprovals }: { initialDeploymentId?: string, onOpenApprovals: () => void }) {
@@ -49,7 +50,12 @@ export default function HistoryPage({ initialDeploymentId, onOpenApprovals }: { 
     }
     void tick()
     const timer = setInterval(tick, 3000)
-    const connection = new signalR.HubConnectionBuilder().withUrl('/hubs/logs').withAutomaticReconnect().build()
+    const builder = new signalR.HubConnectionBuilder()
+    const localHeaders = standaloneSessionHeaders()
+    // Browser WebSocket and EventSource requests cannot send the local session header.
+    if (localHeaders) builder.withUrl('/hubs/logs', { headers: localHeaders, transport: signalR.HttpTransportType.LongPolling })
+    else builder.withUrl('/hubs/logs')
+    const connection = builder.withAutomaticReconnect().build()
     connection.on('log', (message: { deploymentId?: string }) => { if (message.deploymentId === selectedId) void tick() })
     connection.onreconnected(() => { void tick(); setReconnect(value => value + 1) })
     void connection.start().catch(() => {})

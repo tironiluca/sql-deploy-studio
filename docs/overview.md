@@ -10,7 +10,7 @@ safety net if some of them fail.
 ## Components
 
 ```
-web (React/Vite, nginx)  →  api (ASP.NET Core 8)  →  target SQL Server(s)
+web (React/Vite, nginx)  →  api (ASP.NET Core 10)  →  target SQL Server(s)
                                     │
                                     └─ SQLite (app.db) — targets, deployment records
                                     └─ SignalR hub /hubs/logs — live log stream
