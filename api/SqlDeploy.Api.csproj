@@ -5,6 +5,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SqlDeploy.Api</RootNamespace>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(StandaloneBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);SQLDEPLOY_STANDALONE</DefineConstants>
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+  </PropertyGroup>
+  <Target Name="IncludeStandaloneWeb" AfterTargets="ComputeFilesToPublish" Condition="'$(StandaloneBuild)' == 'true'">
+    <Error Condition="!Exists('../web/dist/index.html')" Text="Build the web UI before publishing the standalone app." />
+    <ItemGroup>
+      <StandaloneWebFile Include="../web/dist/**/*" />
+      <ResolvedFileToPublish Include="@(StandaloneWebFile)">
+        <RelativePath>wwwroot/%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="SqlDeploy.Api.Tests" />
     <EmbeddedResource Include="Services/Sql/*.sql" />
@@ -21,5 +35,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.32" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
     <PackageReference Include="System.DirectoryServices.AccountManagement" Version="8.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 </Project>

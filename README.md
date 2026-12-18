@@ -2,7 +2,12 @@
 
 ## Quick start
 
-SQL Deploy requires Windows Integrated Authentication and configured directory groups.
+For local use on Windows x64, extract the standalone ZIP and run `SqlDeploy.Api.exe`.
+It opens the bundled app in your default browser. Standalone mode requires no
+Active Directory, IIS, or separate frontend server. See [standalone hosting](docs/standalone.md)
+to build the package and configure SQL Server connections.
+
+Shared hosting requires Windows Integrated Authentication and configured directory groups.
 For IIS setup, see [IIS hosting](docs/iis-hosting.md).
 
 For local development with Docker Compose:
@@ -22,8 +27,8 @@ docker compose up --build
 - **User workspaces and projects**: private connections, optional project sharing, personal and service credential profiles, project roles, scoped history and live logs, account settings, saved queries, and opt-in query history. Existing resources move into a restricted Legacy workspace, and existing Git Sync tasks need their background grants reviewed. Read the [upgrade and workspace guide](docs/workspaces.md) before deploying this change.
 - **Reusable query assets**: typed data parameters, separately quoted identifiers, personal/project snippets, and named account comparison presets. Saved assets and query history retain definitions without entered values; see [workspaces.md](docs/workspaces.md#typed-query-parameters-and-comparison-presets).
 - Grouped sidebar navigation for Workspace, Deployments, Schema & data, and Administration. Collapse it for more workspace; on smaller screens, open the navigation drawer from the menu button. Every page supports a direct `#page` link and browser back/forward navigation.
-- Windows Integrated Authentication (Negotiate/NTLM) on every endpoint — see [docs/security.md](docs/security.md)
-- Encrypted target connection strings (AES-256-GCM; key via `SQLDEPLOY_ENCRYPTION_KEY`)
+- Local browser sessions on Windows and Windows Integrated Authentication in shared hosting. See [authentication](docs/security.md).
+- AES-256-GCM encryption for stored target credentials. Standalone mode protects its key with Windows DPAPI. Shared hosting reads the key from `SQLDEPLOY_ENCRYPTION_KEY`.
 - Add, browse, edit, and delete connections in **Available Connections**. Leave the connection string blank when editing to keep its saved value. Deletion retains deployment history and schema snapshots; remove dependent Git Sync tasks and finish or reject unfinished deployments first.
 - Dry runs (compile-only / transaction) + Apply + Rollback
 - Apply/Rollback require approval before they run (**Approvals** tab)

@@ -5,6 +5,9 @@ import { WorkspaceProvider } from './workspace'
 import { SqlPreferencesProvider, useSqlPreferences } from './sql/preferences'
 import { ThemeProvider } from './theme/preferences'
 import { AppPreferencesProvider, useAppPreferences } from './appPreferences'
+import { initializeStandaloneSession } from './standaloneSession'
+
+initializeStandaloneSession()
 createRoot(document.getElementById('root')!).render(
   <WorkspaceProvider><ThemeProvider><SqlPreferencesProvider><AppPreferencesProvider><ReadyApp /></AppPreferencesProvider></SqlPreferencesProvider></ThemeProvider></WorkspaceProvider>
 )
