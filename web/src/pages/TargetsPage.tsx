@@ -11,7 +11,7 @@ import { hasWorkspacePermission, useWorkspace, useWorkspacePermission } from '..
 import { apiFetch } from '../api'
 import { useAccountPreference } from '../useAccountPreference'
 import { errorMessage } from '../errors'
-import { connectionPalette } from '../connections'
+import { connectionPalette, engineNames, type DatabaseEngine } from '../connections'
 
 export default function TargetsPage(){
   const {session}=useWorkspace()
@@ -31,6 +31,7 @@ export default function TargetsPage(){
   const [items,setItems] = useState<Target[]>([])
   const [name,setName] = useState('')
   const [defaultName,setDefaultName] = useState('')
+  const [engine,setEngine] = useState<DatabaseEngine>('sqlserver')
   const [conn,setConn] = useState('')
   const [tags,setTags] = useState('')
   const [filter,setFilter] = useState('')
@@ -73,7 +74,7 @@ export default function TargetsPage(){
   },[])
   const visible = useMemo(()=> {
     const f = filter.trim().toLowerCase(), aliases = serverAliases(items)
-    return items.filter(t => (!favoritesOnly || favorites.includes(t.id)) && ([t.name,t.folder,t.environment,t.description,t.connectionContext?.server,serverAliasOf(t,aliases),t.connectionContext?.database].some(value=>value?.toLowerCase().includes(f)) || (t.tags||[]).some(tag => tag.toLowerCase().includes(f))))
+    return items.filter(t => (!favoritesOnly || favorites.includes(t.id)) && ([t.name,engineNames[t.engine ?? 'sqlserver'],t.folder,t.environment,t.description,t.connectionContext?.server,serverAliasOf(t,aliases),t.connectionContext?.database].some(value=>value?.toLowerCase().includes(f)) || (t.tags||[]).some(tag => tag.toLowerCase().includes(f))))
       .sort((a,b) => a.name.localeCompare(b.name))
   }, [items, filter,favoritesOnly,favorites])
   // Only a private workspace can move connections into a project, and only into one where this person manages connections.
@@ -143,10 +144,11 @@ export default function TargetsPage(){
   }
   // Closing the editor discards whatever was typed; a saved or cancelled form never lingers.
   function resetForm(){
-    setEditorOpen(false); setHeaderColor(''); setServerAlias(''); setEditingId(undefined); setName(''); setDefaultName(''); setConn(''); setTags(''); setFolder(''); setEnvironment(''); setDescription(''); setBackground(false)
+    setEngine('sqlserver'); setEditorOpen(false); setHeaderColor(''); setServerAlias(''); setEditingId(undefined); setName(''); setDefaultName(''); setConn(''); setTags(''); setFolder(''); setEnvironment(''); setDescription(''); setBackground(false)
   }
   function openEditor(){ opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setError(''); setMessage(''); setEditorOpen(true) }
   function edit(target:Target){
+    setEngine(target.engine ?? 'sqlserver')
     setFolder(target.folder ?? ''); setEnvironment(target.environment ?? ''); setDescription(target.description ?? '')
     setHeaderColor((target.editableConnectionContext ?? target.connectionContext)?.headerColor ?? '')
     setServerAlias((target.editableConnectionContext ?? target.connectionContext)?.serverAlias ?? '')
@@ -169,7 +171,7 @@ export default function TargetsPage(){
       const serverName = alias !== ((current?.editableConnectionContext ?? current?.connectionContext)?.serverAlias ?? '') ? { serverAlias:alias } : {}
       const target = editingId
         ? await updateTarget(editingId, { ...values, connectionString:conn.trim() ? conn : undefined, revision:current?.revision, ...grant, ...color, ...serverName })
-        : await createTarget({ ...values, connectionString:conn, allowBackgroundUse:background, ...(headerColor ? {headerColor}:{}), ...(alias ? { serverAlias:alias }:{}) })
+        : await createTarget({ ...values, engine, connectionString:conn, allowBackgroundUse:background, ...(headerColor ? {headerColor}:{}), ...(alias ? { serverAlias:alias }:{}) })
       setItems(current => [...current.filter(t => t.id !== target.id), target])
       setMessage(editingId ? 'Connection updated.' : 'Connection added.')
       resetForm()
@@ -199,7 +201,7 @@ export default function TargetsPage(){
       {canManage && editorOpen && createPortal(<div className="connection-dialog-overlay"><form className="connection-editor connection-dialog" role="dialog" aria-modal="true" onSubmit={save} aria-labelledby="connection-editor-title">
         <div className="connection-editor-heading">
           <h3 id="connection-editor-title">{editingId ? 'Edit connection' : 'Add connection'}</h3>
-          <p className="hint">{editingId ? 'Update the details below, then save your changes.' : 'Enter a server and credentials. Leave Database blank to use the login default.'}</p>
+          <p className="hint">{editingId ? 'Update the details below, then save your changes.' : engine === 'sqlserver' ? 'Enter a server and credentials. Leave Database blank to use the login default.' : 'Enter a TCP host and password credentials. You can discover databases before saving.'}</p>
         </div>
         <div className="connection-editor-grid">
           <section className="connection-editor-section" aria-labelledby="connection-details-title">
@@ -207,10 +209,14 @@ export default function TargetsPage(){
             <label>Name
               <input ref={nameInput} className="input" required={!defaultName} value={name} onChange={e=>setName(e.target.value)} disabled={busy} placeholder={defaultName || 'e.g. Production reporting'} />
             </label>
-            <ConnectionStringEditor key={editingId ?? 'new'} value={conn} onChange={(value,suggestedName)=>{setConn(value);setDefaultName(suggestedName ?? '')}} required={!editingId} disabled={busy}
+            <label>Database engine<select className="select" disabled={busy || !!editingId} value={engine}
+              onChange={event=>{setEngine(event.target.value as DatabaseEngine);setConn('');setDefaultName('');setBackground(false);setError('')}}>
+              {Object.entries(engineNames).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select></label>
+            <ConnectionStringEditor engine={engine} key={editingId ?? engine} value={conn} onChange={(value,suggestedName)=>{setConn(value);setDefaultName(suggestedName ?? '')}} required={!editingId} disabled={busy}
               serverFirst={!editingId} canDiscover={canQuery}
               hint={editingId ? 'Leave blank to keep the saved connection string.' : undefined}
-              placeholder={editingId ? 'Saved connection string is unchanged' : 'Server=…;Database=…;…'}/>
+              placeholder={editingId ? 'Saved connection string is unchanged' : engine === 'postgresql' ? 'Host=…;Username=…;Password=…' : 'Server=…;Database=…;…'}/>
           </section>
           <section className="connection-editor-section" aria-labelledby="connection-organization-title">
             <h4 id="connection-organization-title">Organization <span className="connection-optional">Optional</span></h4>
@@ -233,7 +239,7 @@ export default function TargetsPage(){
         </div>
         {error && <p className="error-message connection-editor-error" role="alert">{error}</p>}
         <div className="connection-editor-footer">
-          <label className="schema-toggle connection-background"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} disabled={busy}/>Allow this credential for background deployments and schedules</label>
+          {engine === 'sqlserver' ? <label className="schema-toggle connection-background"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} disabled={busy}/>Allow this credential for background deployments and schedules</label> : <p className="hint">Interactive SQL only. Queries require Deploy permission and a ReadWrite profile.</p>}
           <div className="connection-actions">
             <button className="btn nav-button" type="button" disabled={busy} onClick={resetForm}>{editingId ? 'Cancel edit' : 'Cancel'}</button>
             <button className="btn" type="submit" disabled={busy || loading || !(name.trim() || defaultName) || (!editingId && !conn.trim())}>{busy ? 'Please wait…' : editingId ? 'Save changes' : 'Add'}</button>
@@ -297,7 +303,7 @@ export default function TargetsPage(){
         <tbody>
           {groupConnections(visible,grouping.value).map(([server,group])=><Fragment key={server || 'flat'}>{server && <tr><th colSpan={selectable ? 5 : 4}><button className="link-button" aria-expanded={!collapsedServers.includes(server)} onClick={()=>setCollapsedServers(current=>current.includes(server)?current.filter(value=>value!==server):[...current,server])}>{collapsedServers.includes(server)?'▸':'▾'} {server} ({group.length})</button></th></tr>}{(!server || !collapsedServers.includes(server)) && group.map(t => <tr key={t.id}>
             {selectable && <td className="connection-select"><input type="checkbox" aria-label={`Select ${t.name}`} checked={selectedIds.includes(t.id)} disabled={busy} onChange={()=>toggleSelected(t.id)}/></td>}
-            <td><button className="link-button" disabled={!favoritesReady} aria-label={`Favorite ${t.name}`} aria-pressed={favorites.includes(t.id)} onClick={()=>setFavorites(current=>current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id])}>{favorites.includes(t.id)?'★':'☆'}</button> <ConnectionLabel name={t.name} context={t.connectionContext}/>{t.environment && <small> · {t.environment}</small>}{t.folder && <small> / {t.folder}</small>}</td><td>{(t.tags||[]).join(', ')}</td><td className="connection-string">{t.connectionStringMasked}</td>
+            <td><button className="link-button" disabled={!favoritesReady} aria-label={`Favorite ${t.name}`} aria-pressed={favorites.includes(t.id)} onClick={()=>setFavorites(current=>current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id])}>{favorites.includes(t.id)?'★':'☆'}</button> <ConnectionLabel name={t.name} context={t.connectionContext}/><small> · {engineNames[t.engine ?? 'sqlserver']}</small>{t.environment && <small> · {t.environment}</small>}{t.folder && <small> / {t.folder}</small>}</td><td>{(t.tags||[]).join(', ')}</td><td className="connection-string">{t.connectionStringMasked}</td>
             <td>{deletingId === t.id ? <div>
               <p>Delete “{t.name}”? This removes the saved connection. History and snapshots are retained.</p>
               <div className="connection-actions">
@@ -316,7 +322,7 @@ export default function TargetsPage(){
         </tbody>
       </table>
       </div>
-      {profileTarget && items.some(t=>t.id===profileTarget) && <ConnectionProfiles target={items.find(t=>t.id===profileTarget)!} onShared={()=>{setItems(current=>current.filter(t=>t.id!==profileTarget));setProfileTarget(undefined);setMessage('Connection moved to its destination workspace.')}}/>}
+      {profileTarget && items.some(t=>t.id===profileTarget) && <ConnectionProfiles key={profileTarget} target={items.find(t=>t.id===profileTarget)!} onShared={()=>{setItems(current=>current.filter(t=>t.id!==profileTarget));setProfileTarget(undefined);setMessage('Connection moved to its destination workspace.')}}/>}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 using Dapper;
+using SqlDeploy.Api.Models;
 using Microsoft.Data.SqlClient;
 
 namespace SqlDeploy.Api.Services;
@@ -11,6 +12,30 @@ internal static class DatabaseDiscovery
 {
     private const int DatabaseLimit = 250;
     private const int CommandTimeout = 8;
+
+    internal static async Task<DatabaseDiscoveryResult> DiscoverNativeAsync(string engine, string value, CancellationToken ct)
+    {
+        var (label, sql) = engine switch
+        {
+            DatabaseEngines.PostgreSql => ("PostgreSQL", """
+                SELECT datname FROM pg_catalog.pg_database
+                WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT')
+                ORDER BY datname LIMIT @limit
+                """),
+            DatabaseEngines.MySql => ("MySQL", """
+                SELECT SCHEMA_NAME FROM information_schema.SCHEMATA
+                WHERE SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+                ORDER BY SCHEMA_NAME LIMIT @limit
+                """),
+            _ => throw new ArgumentException("Unsupported database engine.")
+        };
+        await using var connection = TargetConnections.Create(engine, value, CommandTimeout);
+        await connection.OpenAsync(ct);
+        var names = (await connection.QueryAsync<string>(new CommandDefinition(sql, new { limit = DatabaseLimit + 1 },
+            commandTimeout: CommandTimeout, cancellationToken: ct))).AsList();
+        return new(label, connection.Database, false, names.Count > DatabaseLimit,
+            names.Take(DatabaseLimit).Select(name => new DiscoveredDatabase(name, null, null, null)).ToArray());
+    }
 
     internal static SqlConnectionStringBuilder ConnectionSettings(string connectionString)
     {

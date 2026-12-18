@@ -35,3 +35,13 @@ test('Entra service principal setup requires credentials and validates the serve
   assert.ok(value.includes('Encrypt=True;TrustServerCertificate=False;'))
   assert.throws(()=>buildConnectionString({...fields,password:''},true),/client secret/)
 })
+
+test('PostgreSQL and MySQL use native keys, quote credentials and verify TLS by default',()=>{
+  const fields={...DEFAULT_CONNECTION_FIELDS,server:'db.example',username:'reader',password:'secret;"quote'}
+  assert.equal(buildConnectionString({...fields,engine:'postgresql'},true),
+    'Host="db.example";Port=5432;Username="reader";Password="secret;""quote";SSL Mode=VerifyFull;Timeout=15;')
+  assert.equal(buildConnectionString({...fields,engine:'mysql',database:'Inventory',port:3307}),
+    'Server="db.example";Port=3307;Database="Inventory";User ID="reader";Password="secret;""quote";SSL Mode=VerifyFull;Connection Timeout=15;')
+  for(const port of [0,65536,1.1]) assert.throws(()=>buildConnectionString({...fields,engine:'mysql',port},true),/Port/)
+  assert.throws(()=>buildConnectionString({...fields,engine:'postgresql',password:''},true),/password/)
+})

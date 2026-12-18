@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {apiFetch,listTargets,type Target,type SchemaMigrationDraft} from '../api'
+import {apiFetch,listSqlServerTargets,type Target,type SchemaMigrationDraft} from '../api'
 import MigrationDraftEditor from './MigrationDraftEditor'
 
 export default function MigrationTemplates({onOpenDeploy}:{onOpenDeploy?:(versions:string[])=>void}) {
@@ -7,7 +7,7 @@ export default function MigrationTemplates({onOpenDeploy}:{onOpenDeploy?:(versio
   const request={kind,version,schema,table,column,type,keyColumn,sourceColumn,backfillId,batchSize},signature=JSON.stringify(request)
   const [draftSignature,setDraftSignature]=useState('')
   async function generate(){setBusy(true);setError('');try{setDraft(await apiFetch('/api/templates/migration',{method:'POST',headers:{'Content-Type':'application/json'},body:signature}));setDraftSignature(signature)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
-  async function check(){setBusy(true);setError('');try{if(!targets.length)setTargets(await listTargets());if(target){const result=await apiFetch(`/api/templates/backfills/${target}`);setProgress(Array.isArray(result)?result:[])}}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+  async function check(){setBusy(true);setError('');try{if(!targets.length)setTargets(await listSqlServerTargets());if(target){const result=await apiFetch(`/api/templates/backfills/${target}`);setProgress(Array.isArray(result)?result:[])}}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   return <details className="template-panel"><summary>Expand, backfill and contract templates</summary><section aria-label="Migration templates"><p className="hint">Generate a migration draft for review. Separate compatible schema expansion, chunked data copying and destructive contraction into independently reviewed releases.</p>
     <div className="connection-actions"><label>Migration template<select className="select" aria-label="Migration template" value={kind} onChange={e=>setKind(e.target.value)}><option>Expand</option><option>Backfill</option><option>Contract</option></select></label><label>Template migration version<input className="input" value={version} onChange={e=>setVersion(e.target.value)}/></label><label>Template schema<input className="input" value={schema} onChange={e=>setSchema(e.target.value)}/></label><label>Template table<input className="input" value={table} onChange={e=>setTable(e.target.value)}/></label><label>Destination column<input className="input" value={column} onChange={e=>setColumn(e.target.value)}/></label></div>
     {kind==='Expand'&&<label>Nullable column type<select className="select" value={type} onChange={e=>setType(e.target.value)}>{['int','bigint','bit','nvarchar(200)','nvarchar(4000)','decimal(18,2)','datetime2(7)','uniqueidentifier'].map(t=><option key={t}>{t}</option>)}</select></label>}

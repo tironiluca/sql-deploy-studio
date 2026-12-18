@@ -33,10 +33,15 @@ public sealed class DashboardController(AppDbContext db,WorkspaceAccess access,I
         var status="Healthy";var stopwatch=Stopwatch.StartNew();
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try {
-            var configured=await db.ConnectionAsync(target,crypto,profileId:profile.Id,ct:timeout.Token);
-            var builder=new SqlConnectionStringBuilder(configured){ConnectTimeout=10};await using var connection=new SqlConnection(builder.ConnectionString);await connection.OpenAsync(timeout.Token);
-            await using var command=new SqlCommand("SELECT 1",connection){CommandTimeout=10};await command.ExecuteScalarAsync(timeout.Token);
+            var configured = await db.InteractiveConnectionAsync(target, crypto, "Read", profile.Id, timeout.Token);
+            await using var connection = TargetConnections.Create(target.Engine, configured, 10);
+            await connection.OpenAsync(timeout.Token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT 1";
+            command.CommandTimeout = 10;
+            await command.ExecuteScalarAsync(timeout.Token);
         }catch(SqlException ex){status=WorkspaceDashboard.ProbeFailure(ex.Number);}
+        catch(System.Data.Common.DbException){status="ProbeFailed";}
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){status="TimedOut";}
         catch(SecretDecryptionException){status="CredentialUnavailable";}
         catch(ArgumentException){status="CredentialUnavailable";}

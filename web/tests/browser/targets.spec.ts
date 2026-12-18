@@ -48,7 +48,7 @@ test('connections can be created, filtered, edited with or without a replacement
   await page.getByLabel('Tags (comma separated)').fill(' QA, TEST ')
   await page.getByRole('button', { name:'Add', exact:true }).click()
   await expect(page.getByRole('status')).toHaveText('Connection added.')
-  expect(writes[0]).toEqual({ method:'POST', body:{ name:'Quality Assurance', tags:['QA', 'TEST'], connectionString:'Server=qa;Password=secret',folder:'',environment:'',description:'',allowBackgroundUse:false } })
+  expect(writes[0]).toEqual({ method:'POST', body:{ engine:'sqlserver', name:'Quality Assurance', tags:['QA', 'TEST'], connectionString:'Server=qa;Password=secret',folder:'',environment:'',description:'',allowBackgroundUse:false } })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('button', { name:'Add connection', exact:true })).toBeFocused()
   await page.getByRole('button', { name:'Add connection', exact:true }).click()

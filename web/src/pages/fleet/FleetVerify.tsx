@@ -19,7 +19,7 @@ export default function FleetVerify() {
 
   useEffect(() => {
     let active = true
-    Promise.all([api.listTargets(), api.listMigrations(), api.getVerifySettings().catch(() => undefined)]).then(([t, m, settings]) => {
+    Promise.all([api.listSqlServerTargets(), api.listMigrations(), api.getVerifySettings().catch(() => undefined)]).then(([t, m, settings]) => {
       if (!active) return
       setTargets(t); setMigrations(m)
       if (settings?.allowedTags?.length) setAllowedTags(settings.allowedTags)

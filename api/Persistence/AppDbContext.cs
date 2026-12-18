@@ -78,6 +78,17 @@ namespace SqlDeploy.Api.Persistence {
 
     public async Task<string> ConnectionAsync(Target target, Services.CryptoService crypto, string purpose = "Read", bool background = false, Guid? profileId = null,CancellationToken ct=default)
     {
+      DatabaseEngines.RequireSqlServer(target.Engine);
+      return await ResolveConnectionAsync(target, crypto, purpose, profileId, ct, background);
+    }
+
+    internal Task<string> InteractiveConnectionAsync(Target target, Services.CryptoService crypto, string purpose,
+      Guid? profileId, CancellationToken ct) => ResolveConnectionAsync(target, crypto, purpose, profileId, ct, false);
+
+    private async Task<string> ResolveConnectionAsync(Target target, Services.CryptoService crypto, string purpose,
+      Guid? profileId, CancellationToken ct, bool background)
+    {
+      if (!DatabaseEngines.IsSupported(target.Engine)) throw new UnsupportedEngineException();
       if (ActiveWorkspace is null) {
         target.ConnectionContext = new(target.Id, null, target.Server, target.Database, target.HeaderColor, target.ServerAlias);
         return crypto.Decrypt(target.EncryptedConnectionString);
@@ -85,7 +96,7 @@ namespace SqlDeploy.Api.Persistence {
       var profile = await ResolveProfileAsync(target, purpose == "Write", background, profileId);
       await RecordCredentialUseAsync(profile.Id, "UseCredential" + purpose);
       var connectionString=crypto.Decrypt(profile.EncryptedSecret);
-      await Services.SandboxAccess.RequireAsync(this,connectionString,ct:ct);
+      if (target.Engine == DatabaseEngines.SqlServer) await Services.SandboxAccess.RequireAsync(this,connectionString,ct:ct);
       return connectionString;
     }
 
@@ -95,6 +106,7 @@ namespace SqlDeploy.Api.Persistence {
       var distinct = ids.Distinct().ToArray();
       var targets = await Targets.Where(t => distinct.Contains(t.Id)).ToListAsync();
       if (targets.Count != distinct.Length) throw new UnauthorizedAccessException("One or more connections are unavailable.");
+      foreach (var target in targets) DatabaseEngines.RequireSqlServer(target.Engine);
       if (ActiveWorkspace is null) return [];
       if (write && await Deployments.AnyAsync(d => d.ReconciledAtUtc == null && (d.Status == DeploymentStatuses.NeedsReconciliation || d.Status == DeploymentStatuses.PartiallyApplied || d.Status == DeploymentStatuses.RollbackFailed)
           && d.TargetIds.Any(id => distinct.Contains(id))))

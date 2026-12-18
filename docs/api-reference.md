@@ -44,12 +44,24 @@ List all registered targets. Connection strings are always returned masked
 (`"********"`); the API never sends the real value back out.
 
 ```json
-[{ "id": "...", "name": "APP_EU_PROD", "tags": ["APP","EU","PROD"], "connectionStringMasked": "********" }]
+[{ "id": "...", "engine": "sqlserver", "name": "APP_EU_PROD", "tags": ["APP","EU","PROD"], "connectionStringMasked": "********" }]
 ```
 
 ### `POST /api/targets`
-Register a single target. The connection string is encrypted (AES-256-GCM)
-before being stored.
+
+The optional `engine` is `sqlserver` (default, including Azure SQL), `postgresql` or `mysql`. Target responses include this stable identifier. Updates retain the engine. Profiles use the target engine and background grants require SQL Server. Bulk import is SQL Server only and rejects name collisions with other engines.
+
+For PostgreSQL and MySQL the API accepts only the following ADO.NET options. Use one TCP host, an explicit username and a nonempty password. Connection timeouts are 1–120 seconds. TLS defaults to `VerifyFull`. Other supported TLS values are `Require` (encrypted without verification) and `Disable` (unencrypted), also spelled `Required` and `Disabled` for MySQL.
+
+```json
+{"engine":"postgresql","name":"Inventory","connectionString":"Host=db.example;Port=5432;Database=inventory;Username=operator;Password=REPLACE_ME;SSL Mode=VerifyFull;Timeout=15","tags":[]}
+```
+
+```json
+{"engine":"mysql","name":"Orders","connectionString":"Server=db.example;Port=3306;Database=orders;User ID=operator;Password=REPLACE_ME;SSL Mode=VerifyFull;Connection Timeout=15","tags":[]}
+```
+
+The server encrypts the connection string (AES-256-GCM) before storage. Omitting `engine` preserves the existing SQL Server request format.
 
 ```json
 // request
@@ -59,7 +71,7 @@ Returns the created `TargetView` (masked, as above).
 
 ### `POST /api/targets/discover-databases`
 
-Send a `connectionString` for one SQL Server, Azure SQL Database, or Azure SQL Managed Instance endpoint. The caller needs Query and Manage Connections permissions. The API returns `engine`, `currentDatabase`, `currentDatabaseOnly`, `truncated`, and `databases`, with up to 250 names and any visible Azure SQL service metadata. The operation reads the database catalog and does not persist or return the credential.
+Send `connectionString` and the optional `engine` with the same values as target creation. The discovery response uses a display name for `engine`, including Azure SQL editions. The caller needs Query and Manage Connections permissions. The API returns `engine`, `currentDatabase`, `currentDatabaseOnly`, `truncated`, and `databases`, with up to 250 names and any visible Azure SQL service metadata. The operation reads the database catalog and does not persist or return the credential.
 
 ### `PATCH /api/targets/header-colors`
 
@@ -85,7 +97,9 @@ Re-importing an existing name updates the current workspace credential and tags.
 Returns {created, updated} with masked connection strings.
 
 ### `POST /api/targets/{id}/query`
-Runs SQL against a target. A single guarded read-only `SELECT`/`WITH …`
+Runs SQL against a target. PostgreSQL and MySQL always require Query and Deploy permissions with a ReadWrite profile. Their native SQL executes as one command with a 30-second timeout, normal database transaction behavior and no GO splitting.
+
+On SQL Server, a single guarded read-only `SELECT`/`WITH …`
 returns all result rows with a 30-second timeout and an always-rolled-back
 transaction. Scripts require deployment permission and write-capable credentials;
 see [security.md](security.md#ad-hoc-queries-and-scripts).
@@ -98,10 +112,12 @@ see [security.md](security.md#ad-hoc-queries-and-scripts).
 ```
 
 ### `POST /api/queries`
-Runs the same query or script against multiple available connections in
+Runs the same query or script against multiple connections of a single engine in
 parallel, with the same permissions and execution rules as the single-target
 endpoint. SELECT results have no row cap. A failure on one connection does not
 discard results from the others.
+
+Mixed-engine runs are rejected before execution. Compare mode and parameter definitions or values require SQL Server. PostgreSQL and MySQL return one batch outcome per target. SQL Server supports multiple GO batches and additional diagnostic details.
 
 Both query endpoints include `batches` in each query result, with `batchNumber`, `startLine`,
 `endLine`, `succeeded`, `elapsedMilliseconds`, and optional `recordsAffected`,

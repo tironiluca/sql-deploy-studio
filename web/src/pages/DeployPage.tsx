@@ -74,7 +74,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     if (!isActive) return
     let active = true
     setTargetsLoading(true); setTargetsError('')
-    api.listTargets().then(list => {
+    api.listSqlServerTargets().then(list => {
       if (!active) return
       setTargets(list)
       setSelected(ids => ids.filter(id => list.some(t => t.id === id)))

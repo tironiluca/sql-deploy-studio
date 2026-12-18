@@ -14,7 +14,7 @@ export default function SchemaSnapshotsPage({ onCompare }: { onCompare: (snapsho
   const [capturing, setCapturing] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { api.listTargets().then(items => { setTargets(items); setTargetId(items[0]?.id || '') }) }, [])
+  useEffect(() => { api.listSqlServerTargets().then(items => { setTargets(items); setTargetId(items[0]?.id || '') }) }, [])
   useEffect(() => { refresh() }, [])
 
   function refresh() { api.listSchemaSnapshots().then(setSnapshots).catch(exception => setError(errorMessage(exception, 'Could not load schema snapshots.'))) }

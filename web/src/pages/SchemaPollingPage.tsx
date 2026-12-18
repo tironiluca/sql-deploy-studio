@@ -143,7 +143,7 @@ export default function SchemaPollingPage() {
     const request = ++targetRequest.current
     setTargetsLoading(true); setTargetsError('')
     try {
-      const result = await api.listTargets()
+      const result = await api.listSqlServerTargets()
       if (request === targetRequest.current) setTargets(result)
     } catch (exception) {
       if (request === targetRequest.current) setTargetsError(errorMessage(exception, 'Could not load connections.'))

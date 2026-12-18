@@ -81,3 +81,25 @@ test('typing while IntelliSense loads and accepting completions keeps the cursor
     expect((await request).postDataJSON().sql).toBe(sql)
   } finally { release() }
 })
+
+test('native SQL rejects mixed selections and skips SQL Server catalog requests',async({page})=>{
+  const catalogs:string[]=[]
+  await page.route('**/api/targets',route=>route.fulfill({json:[
+    {id:'dev',name:'Development',tags:['DEV'],engine:'sqlserver'},
+    {id:'pg',name:'Inventory',tags:[],engine:'postgresql'},
+  ]}))
+  await page.route('**/api/explorer/targets/pg/**',route=>{catalogs.push(route.request().url());return route.fulfill({json:{}})})
+  await page.reload()
+  await page.getByRole('checkbox',{name:'Inventory'}).check()
+  await expect(page.getByText('Select connections for a single database engine.')).toBeVisible()
+  await expect(page.locator('.query-run')).toBeDisabled()
+  await page.getByRole('checkbox',{name:'Development DEV'}).uncheck()
+  await expect(page.getByRole('button',{name:'Compare mode'})).toBeDisabled()
+  await expect(page.locator('.query-editor-status')).toContainText('PostgreSQL')
+  await writeSql(page,'SELECT current_database()')
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/queries'))
+  await page.locator('.query-run').click()
+  expect((await request).postDataJSON().targetIds).toEqual(['pg'])
+  await expect(page.locator('.query-run')).toBeEnabled()
+  expect(catalogs).toEqual([])
+})

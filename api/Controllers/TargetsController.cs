@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SqlDeploy.Api.Models;
 using SqlDeploy.Api.Persistence;
@@ -27,25 +26,27 @@ namespace SqlDeploy.Api.Controllers {
       return target is null ? NotFound() : Ok(ToView(target, (await BackgroundGrantsAsync([id])).GetValueOrDefault(id)));
     }
 
-    public sealed record DiscoverDatabasesRequest(string ConnectionString);
+    public sealed record DiscoverDatabasesRequest(string ConnectionString, string Engine = DatabaseEngines.SqlServer);
 
     [HttpPost("discover-databases")]
     public async Task<IActionResult> DiscoverDatabases(DiscoverDatabasesRequest request, CancellationToken ct) {
       if (string.IsNullOrWhiteSpace(request.ConnectionString) || request.ConnectionString.Length > 8192)
         return BadRequest(new { message = "Enter valid connection details before discovering databases." });
-      SqlConnectionStringBuilder settings;
-      try { settings = DatabaseDiscovery.ConnectionSettings(request.ConnectionString); }
-      catch (ArgumentException) {
-        return BadRequest(new { message = "Enter a valid server and credentials for SQL login, Windows service authentication, or an Entra service principal." });
-      }
+      if (!TargetConnections.Valid(request.Engine, request.ConnectionString))
+        return BadRequest(new { message = TargetConnections.InvalidSettings });
 
       using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
       timeout.CancelAfter(TimeSpan.FromSeconds(25));
-      try { return Ok(await DatabaseDiscovery.DiscoverAsync(settings, timeout.Token)); }
+      try {
+        if (request.Engine != DatabaseEngines.SqlServer)
+          return Ok(await DatabaseDiscovery.DiscoverNativeAsync(request.Engine, request.ConnectionString, timeout.Token));
+        var settings = DatabaseDiscovery.ConnectionSettings(request.ConnectionString);
+        return Ok(await DatabaseDiscovery.DiscoverAsync(settings, timeout.Token));
+      }
       catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
         return StatusCode(StatusCodes.Status504GatewayTimeout, new { message = "Database discovery timed out. Check the server address and network access." });
       }
-      catch (Exception ex) when (ex is SqlException or InvalidOperationException or ArgumentException) {
+      catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or ArgumentException or TimeoutException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException) {
         return BadRequest(new { message = "Could not discover databases. Check the server address, credentials, database name, and firewall access." });
       }
     }
@@ -56,11 +57,13 @@ namespace SqlDeploy.Api.Controllers {
       if (!ConnectionMetadata.ValidServerAlias(dto.ServerAlias)) return BadRequest(new { message = ServerAliasMessage });
       if (string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.ConnectionString))
         return BadRequest(new { message = "Name and connection string are required." });
+      if (!TargetConnections.Valid(dto.Engine, dto.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
+      if (dto.Engine != DatabaseEngines.SqlServer && dto.AllowBackgroundUse) return BadRequest(new { message = "Background use requires SQL Server." });
       var enc = _crypto.Encrypt(dto.ConnectionString);
-      var t = new Target { Name = dto.Name.Trim(), EncryptedConnectionString = _db.ActiveWorkspace is null ? enc : "", Tags = NormalizeTags(dto.Tags),
+      var t = new Target { Engine = dto.Engine, Name = dto.Name.Trim(), EncryptedConnectionString = _db.ActiveWorkspace is null ? enc : "", Tags = NormalizeTags(dto.Tags),
         Folder = dto.Folder.Trim(), Environment = dto.Environment.Trim(), Description = dto.Description.Trim(), HeaderColor = ConnectionMetadata.Color(dto.HeaderColor),
         ServerAlias = ConnectionMetadata.ServerAlias(dto.ServerAlias) };
-      var endpoint = ConnectionMetadata.Parse(dto.ConnectionString);
+      var endpoint = TargetConnections.Endpoint(dto.Engine, dto.ConnectionString);
       t.Server = endpoint.Server; t.Database = endpoint.Database;
       if (_db.ActiveWorkspace is not null) _db.ConnectionProfiles.Add(new ConnectionProfile {
         TargetId = t.Id, OwnerUserId = _db.ActorUserId, EncryptedSecret = enc, AllowBackgroundUse = dto.AllowBackgroundUse,
@@ -78,6 +81,8 @@ namespace SqlDeploy.Api.Controllers {
       if (target is null) return NotFound();
       if (_db.ActiveWorkspace is not null && target.Revision != dto.Revision) return Conflict(new { message = "This connection changed. Refresh it before saving." });
       if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest(new { message = "Name is required." });
+      if (!TargetConnections.Valid(target.Engine, dto.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
+      if (target.Engine != DatabaseEngines.SqlServer && dto.AllowBackgroundUse == true) return BadRequest(new { message = "Background use requires SQL Server." });
       target.Name = dto.Name.Trim();
       target.Tags = NormalizeTags(dto.Tags);
       target.Folder = dto.Folder.Trim(); target.Environment = dto.Environment.Trim(); target.Description = dto.Description.Trim();
@@ -88,7 +93,7 @@ namespace SqlDeploy.Api.Controllers {
         if (!string.IsNullOrWhiteSpace(dto.ConnectionString)) target.EncryptedConnectionString = _crypto.Encrypt(dto.ConnectionString);
         if (dto.HeaderColor is not null) target.HeaderColor = ConnectionMetadata.Color(dto.HeaderColor);
         if (dto.ServerAlias is not null) target.ServerAlias = ConnectionMetadata.ServerAlias(dto.ServerAlias);
-        var endpoint = ConnectionMetadata.Parse(_crypto.Decrypt(target.EncryptedConnectionString));
+        var endpoint = TargetConnections.Endpoint(target.Engine, _crypto.Decrypt(target.EncryptedConnectionString));
         target.Server = endpoint.Server; target.Database = endpoint.Database;
       } else if (!string.IsNullOrWhiteSpace(dto.ConnectionString) || dto.AllowBackgroundUse.HasValue || dto.HeaderColor is not null || dto.ServerAlias is not null) {
         var profile = await _db.ConnectionProfiles.OrderBy(p => p.Id).FirstOrDefaultAsync(p => p.TargetId == id && p.OwnerUserId == _db.ActorUserId && !p.IsService);
@@ -99,7 +104,7 @@ namespace SqlDeploy.Api.Controllers {
         }
         if (!string.IsNullOrWhiteSpace(dto.ConnectionString)) profile.EncryptedSecret = _crypto.Encrypt(dto.ConnectionString);
         if (!string.IsNullOrWhiteSpace(dto.ConnectionString)) { profile.RotatedAtUtc = DateTime.UtcNow; profile.LastSuccessfulTestAtUtc = null; }
-        var endpoint = ConnectionMetadata.Parse(_crypto.Decrypt(profile.EncryptedSecret));
+        var endpoint = TargetConnections.Endpoint(target.Engine, _crypto.Decrypt(profile.EncryptedSecret));
         profile.Server = endpoint.Server; profile.Database = endpoint.Database;
         if (dto.HeaderColor is not null) profile.HeaderColor = ConnectionMetadata.Color(dto.HeaderColor);
         if (dto.ServerAlias is not null) profile.ServerAlias = ConnectionMetadata.ServerAlias(dto.ServerAlias);
@@ -176,7 +181,7 @@ namespace SqlDeploy.Api.Controllers {
     private const string ServerAliasMessage = "Use a server name of 100 characters or fewer, without control characters.";
 
     private static TargetView ToView(Target t, bool? allowBackgroundUse = null) =>
-      new(t.Id, t.Name, t.Tags, "********", t.WorkspaceId, t.Revision, t.Folder, t.Environment, t.Description, allowBackgroundUse, t.ConnectionContext, t.EditableConnectionContext);
+      new(t.Id, t.Name, t.Tags, "********", t.WorkspaceId, t.Revision, t.Folder, t.Environment, t.Description, allowBackgroundUse, t.ConnectionContext, t.EditableConnectionContext, t.Engine);
 
     private async Task PopulateContextsAsync(IEnumerable<Target> targets) {
       var list = targets.ToArray(); var ids = list.Select(t => t.Id).ToArray();
@@ -190,11 +195,11 @@ namespace SqlDeploy.Api.Controllers {
         // Existing/imported entries can acquire endpoint labels without opening
         // a SQL connection or changing their reviewed credential revision.
         if (profile is not null && profile.Server is null) {
-          var endpoint = ParseStored(profile.EncryptedSecret);
+          var endpoint = ParseStored(target.Engine, profile.EncryptedSecret);
           profile.Server = endpoint.Server; profile.Database = endpoint.Database;
         }
         if (_db.ActiveWorkspace is null && target.Server is null) {
-          var endpoint = ParseStored(target.EncryptedConnectionString);
+          var endpoint = ParseStored(target.Engine, target.EncryptedConnectionString);
           target.Server = endpoint.Server; target.Database = endpoint.Database;
         }
         target.ConnectionContext = _db.ActiveWorkspace is null
@@ -202,8 +207,8 @@ namespace SqlDeploy.Api.Controllers {
           : profile is null ? null : new(profile.Id, profile.Name, profile.Server, profile.Database, profile.HeaderColor, profile.ServerAlias);
       }
     }
-    private (string? Server, string? Database) ParseStored(string encrypted) {
-      try { return ConnectionMetadata.Parse(_crypto.Decrypt(encrypted)); }
+    private (string? Server, string? Database) ParseStored(string engine, string encrypted) {
+      try { return TargetConnections.Endpoint(engine, _crypto.Decrypt(encrypted)); }
       catch (SecretDecryptionException) { return (null, null); }
     }
 
@@ -225,20 +230,20 @@ namespace SqlDeploy.Api.Controllers {
     [HttpPost("{id:guid}/query")]
     public async Task<IActionResult> Query(Guid id, [FromBody] RunQueryDto dto) {
       if (string.IsNullOrWhiteSpace(dto.Sql)) return BadRequest(new { message = "Enter SQL." });
-      var readOnly = ReadOnlySqlGuard.IsSingleQuery(dto.Sql);
 
       var target = await _db.Targets.FindAsync(id);
       if (target == null) return NotFound();
 
-      var conn = await _db.ConnectionAsync(target, _crypto, purpose: readOnly ? "Read" : "Write", profileId: dto.ProfileId);
+      var query = new InteractiveQuery(target.Engine, dto.Sql, []);
+      var ct = HttpContext?.RequestAborted ?? default;
+      var conn = await _db.InteractiveConnectionAsync(target, _crypto, query.Purpose, dto.ProfileId, ct);
       try {
-        var result = readOnly
-          ? await _sql.ExecuteReadOnlyQueryWithOutcomeAsync(conn, dto.Sql, ct: HttpContext?.RequestAborted ?? default)
-          : await _sql.ExecuteQueryScriptAsync(conn, dto.Sql, ct: HttpContext?.RequestAborted ?? default);
-        if (readOnly && result.Error is not null) return BadRequest(new { message = result.Error, batches = result.Batches });
+        var result = await query.ExecuteAsync(_sql, conn, ct);
+        if (query.ReadOnly && result.Error is not null) return BadRequest(new { message = result.Error, batches = result.Batches });
         return Ok(QueryResultView.FromScript(result));
       } catch (Exception ex) {
-        return BadRequest(new { message = ex.Message });
+        ct.ThrowIfCancellationRequested();
+        return BadRequest(new { message = target.Engine == DatabaseEngines.SqlServer ? ex.Message : NativeQuery.Failure });
       }
     }
 
@@ -247,8 +252,10 @@ namespace SqlDeploy.Api.Controllers {
       var target = await _db.Targets.SingleOrDefaultAsync(t => t.Id == id);
       if (target is null) return NotFound();
       try {
-        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(await _db.ConnectionAsync(target, _crypto, profileId: profileId));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(HttpContext?.RequestAborted ?? default);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var configured = await _db.InteractiveConnectionAsync(target, _crypto, "Read", profileId, timeout.Token);
+        await using var connection = TargetConnections.Create(target.Engine, configured);
         await connection.OpenAsync(timeout.Token);
         if (_db.ActiveWorkspace is not null && target.ConnectionContext is { } context) {
           var tested = await _db.ConnectionProfiles.SingleAsync(p => p.Id == context.EntryId);

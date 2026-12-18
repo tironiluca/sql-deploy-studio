@@ -22,9 +22,19 @@ Use a project workspace for Apply and Rollback. Members with the project Adminis
 
 ## Server setup and database discovery
 
-In **Available Connections**, choose **Add connection** and enter a server address and credentials. Leave **Database** blank to use the login's default database, or specify an explicit database for deployments. If you leave **Name** blank in the server form, SQL Deploy uses the database or server address. Choose **Use a connection string** to enter additional SqlClient options.
+In **Available Connections**, choose **Add connection**, select **Database engine** and enter the server and credentials. Switching engines clears the draft credentials. If you leave **Name** blank, the form uses the database or server address. Existing connections are upgraded to SQL Server. A saved connection and its profiles share one engine. To change engines, create a new connection.
 
-Select **Discover databases** to list up to 250 online user databases visible to the entered login. Choose a database from the result and select **Add** to save the connection. Discovery requires Query and Manage Connections permissions in the selected workspace. Discovery runs against the entered SQL endpoint and does not save credentials.
+| Engine | Address | Blank database | Discovery |
+| --- | --- | --- | --- |
+| SQL Server or Azure SQL | Server, optionally with an instance or comma and port | Login default | Online user databases |
+| PostgreSQL | TCP host and port, default 5432 | Connects to `postgres` | Non-template databases that allow connections and grant CONNECT |
+| MySQL | TCP host and port, default 3306 | No database selected | Visible schemas excluding system schemas |
+
+PostgreSQL and MySQL use explicit usernames and passwords. The form defaults to TLS with certificate and host verification. Keep verification enabled for production. The API accepts a [limited set of connection options](api-reference.md#post-apitargets). Use a database login with only the required privileges.
+
+All three engines support encrypted profiles, sharing, discovery, connection tests, dashboard probes and [interactive SQL](query-workspace.md#database-engines). Deployments, background jobs, bulk import, object browsing, MCP, schema tools, cloning, fleet and reference data operations require SQL Server. For SQL Server deployments, specify the database explicitly. Choose **Use a connection string** for additional SqlClient options.
+
+Select **Discover databases** to list up to 250 databases visible to the entered login. Choose a database from the result and select **Add** to save the connection. Discovery requires Query and Manage Connections permissions in the selected workspace. Discovery runs against the entered SQL endpoint and does not save credentials.
 
 For Azure SQL Database or Managed Instance, enter the endpoint and port from your Azure configuration. Select **SQL Server login** or **Microsoft Entra service principal**. For Entra, enter the application client ID and client secret. The structured form uses encrypted connections with certificate validation for Entra. The SQL principal needs access to the target database, and the application host needs network access to the server. [Microsoft SqlClient authentication modes](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/azure-active-directory-authentication)
 

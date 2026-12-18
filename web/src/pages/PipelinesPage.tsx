@@ -35,7 +35,7 @@ export default function PipelinesPage(){
   const [versions,setVersions] = useState<string[]>([])
   const [stages,setStages] = useState<StageDraft[]>([{name:'Dev', targetIds:[]}, {name:'Prod', targetIds:[]}])
 
-  useEffect(()=>{ api.listTargets().then(setTargets).catch(e=>setError(e.message)) },[])
+  useEffect(()=>{ api.listSqlServerTargets().then(setTargets).catch(e=>setError(e.message)) },[])
   async function load(){ setItems(await api.listPipelines()) }
   useEffect(()=>{ load().catch(e=>setError(e.message)); const id = setInterval(()=>load().catch(()=>{}), 4000); return ()=>clearInterval(id) },[])
 

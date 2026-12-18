@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {apiFetch,getDatabaseCatalog,getDatabaseColumns,listTargets,type DatabaseColumn,type Target,type SchemaMigrationDraft} from '../api'
+import {apiFetch,getDatabaseCatalog,getDatabaseColumns,listSqlServerTargets,type DatabaseColumn,type Target,type SchemaMigrationDraft} from '../api'
 import MigrationDraftEditor from '../components/MigrationDraftEditor'
 import SuggestInput from '../components/SuggestInput'
 import {columnSuggestions,findTable,schemaSuggestions,tableSuggestions,type CatalogTable} from '../sql/suggest'
@@ -21,7 +21,7 @@ export default function ReferenceDataPage({onOpenDeploy,onOpenQuery}:{onOpenDepl
   const request=databaseTables?{sourceTargetId:source,destinationTargetId:destination,tables:chosenTables,stringComparison:comparison,maxRows:1000}:{sourceTargetId:source,destinationTargetId:destination,table:{schema,table,keys:split(keys),ignoredColumns:split(ignored),stringComparison:comparison,identityMode:identity,maxRows:1000}}
   const signature=JSON.stringify(request),previewSignature=`${revision}:${signature}`,result=preview?.signature===previewSignature?preview.value:undefined
   const draftSignature=JSON.stringify([previewSignature,result?.id,selected,deletes])
-  useEffect(()=>{listTargets().then(items=>{setTargets(items);setSource(items[0]?.id ?? '');setDestination(items[1]?.id ?? '')}).catch(e=>setError(e.message))},[])
+  useEffect(()=>{listSqlServerTargets().then(items=>{setTargets(items);setSource(items[0]?.id ?? '');setDestination(items[1]?.id ?? '')}).catch(e=>setError(e.message))},[])
   useEffect(()=>{const changed=()=>{setRevision(v=>v+1);setChosenTables([]);setPreview(undefined);setDraft(undefined)};window.addEventListener('credential-selection-changed',changed);return()=>window.removeEventListener('credential-selection-changed',changed)},[])
   // Suggestions come from the source database; they never block typing a name by hand.
   useEffect(()=>{

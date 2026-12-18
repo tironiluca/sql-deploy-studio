@@ -169,6 +169,10 @@ accordingly (network segmentation, VPN, or the auth layer above).
 
 ## Ad-hoc queries and scripts
 
+PostgreSQL and MySQL scripts always require Query and Deploy access and a ReadWrite profile. The T-SQL guard cannot classify their statements. Each native command uses an unpooled session with a 30-second timeout. Server autocommit rules apply. Avoid secrets in SQL text because users may enable query history.
+
+### SQL Server
+
 `POST /api/queries` and `POST /api/targets/{id}/query` support full T-SQL
 scripts, including DDL, DML, procedures, explicit transactions and `GO` batches.
 Single SELECT/WITH statements accepted by `ReadOnlySqlGuard` use Query access

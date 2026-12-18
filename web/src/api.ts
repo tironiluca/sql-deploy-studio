@@ -1,3 +1,4 @@
+import type { DatabaseEngine } from './connections'
 // Throws a descriptive error on a non-2xx response instead of returning the
 // error body's JSON as if it were success data. Used by the endpoints below
 // where the caller needs to know *why* a call failed (e.g. a 403 from the
@@ -42,18 +43,21 @@ async function readApiResponse(r:Response) {
 }
 
 export type ConnectionContext = {entryId:string,profileName?:string|null,server?:string|null,database?:string|null,headerColor?:string|null,serverAlias?:string|null}
-export type Target = { editableConnectionContext?:ConnectionContext|null, connectionContext?:ConnectionContext|null, id:string, name:string, tags:string[], connectionStringMasked:string, workspaceId?:string, revision?:string, folder?:string, environment?:string, description?:string, allowBackgroundUse?:boolean|null }
+export type Target = { engine?:DatabaseEngine, editableConnectionContext?:ConnectionContext|null, connectionContext?:ConnectionContext|null, id:string, name:string, tags:string[], connectionStringMasked:string, workspaceId?:string, revision?:string, folder?:string, environment?:string, description?:string, allowBackgroundUse?:boolean|null }
 export type DatabaseDiscovery = {
   engine:string, currentDatabase:string, currentDatabaseOnly:boolean, truncated:boolean,
   databases:{ name:string, edition?:string|null, serviceObjective?:string|null, elasticPoolName?:string|null }[],
 }
-export function discoverDatabases(connectionString:string, signal:AbortSignal):Promise<DatabaseDiscovery> {
+export function discoverDatabases(connectionString:string, signal:AbortSignal, engine:DatabaseEngine = 'sqlserver'):Promise<DatabaseDiscovery> {
   return apiFetch('/api/targets/discover-databases', {
-    method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ connectionString }), signal,
+    method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ connectionString, engine }), signal,
   })
 }
 export async function listTargets(): Promise<Target[]> { return apiFetch('/api/targets') }
-export async function createTarget(t: {name:string, connectionString:string, tags:string[], folder?:string, environment?:string, description?:string, allowBackgroundUse?:boolean, headerColor?:string, serverAlias?:string}): Promise<Target> {
+export async function listSqlServerTargets():Promise<Target[]> {
+  return (await listTargets()).filter(target => (target.engine ?? 'sqlserver') === 'sqlserver')
+}
+export async function createTarget(t: {engine?:DatabaseEngine, name:string, connectionString:string, tags:string[], folder?:string, environment?:string, description?:string, allowBackgroundUse?:boolean, headerColor?:string, serverAlias?:string}): Promise<Target> {
   return apiFetch('/api/targets', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(t)})
 }
 export async function updateTarget(id:string, t: {name:string, connectionString?:string, tags:string[], revision?:string, folder?:string, environment?:string, description?:string, allowBackgroundUse?:boolean, headerColor?:string, serverAlias?:string}): Promise<Target> {

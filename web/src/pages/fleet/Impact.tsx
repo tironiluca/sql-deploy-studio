@@ -5,7 +5,7 @@ type Report={id:string,targetId:string,createdAtUtc:string,sha256:string,documen
 
 export default function Impact(){
   const [targets,setTargets]=useState<api.Target[]>([]),[target,setTarget]=useState(''),[roots,setRoots]=useState(''),[depth,setDepth]=useState(2),[direction,setDirection]=useState('Both'),[blocking,setBlocking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[report,setReport]=useState<Report>(),[history,setHistory]=useState<{id:string,createdAtUtc:string}[]>([])
-  useEffect(()=>{api.listTargets().then(setTargets).catch(e=>setError(e.message))},[])
+  useEffect(()=>{api.listSqlServerTargets().then(setTargets).catch(e=>setError(e.message))},[])
   async function loadHistory(id:string){const result=await api.apiFetch(`/api/impact?targetId=${encodeURIComponent(id)}`);setHistory(result.items ?? [])}
   async function choose(id:string){setTarget(id);setReport(undefined);setHistory([]);setError('');if(id)try{await loadHistory(id)}catch(e){setError((e as Error).message)}}
   async function capture(){setBusy(true);setError('');try{setReport(await api.apiFetch('/api/impact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetId:target,rootKeys:roots.split('\n').map(s=>s.trim()).filter(Boolean),depth,direction,includeBlocking:blocking})}));await loadHistory(target)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}

@@ -25,23 +25,30 @@ namespace SqlDeploy.Api.Controllers {
       var ct = HttpContext?.RequestAborted ?? default;
       ct.ThrowIfCancellationRequested();
       if (string.IsNullOrWhiteSpace(dto.Sql)) return BadRequest(new { message = "Enter a query." });
-      string sql; BoundSqlParameter[] parameters;
-      try { (sql, parameters) = QuerySqlParameters.Bind(dto.Sql, dto.ParameterDefinitions ?? [], dto.Parameters); }
-      catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
-      var readOnly = ReadOnlySqlGuard.IsSingleQuery(sql);
-      if (dto.Compare && !readOnly) return BadRequest(new { message = "Compare mode requires a single read-only SELECT statement (a WITH CTE is supported)." });
       var ids = (dto.TargetIds ?? Array.Empty<Guid>()).Distinct().ToArray();
       if (ids.Length == 0) return BadRequest(new { message = "Select at least one available connection." });
       if (dto.Compare && ids.Length < 2) return BadRequest(new { message = "Select at least two different connections to compare." });
 
       var targets = await _db.Targets.Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+      var engine = targets.FirstOrDefault()?.Engine ?? DatabaseEngines.SqlServer;
+      if (targets.Any(t => t.Engine != engine)) return BadRequest(new { message = "Select connections for a single database engine." });
+      var sql = dto.Sql;
+      BoundSqlParameter[] parameters = [];
+      if (engine == DatabaseEngines.SqlServer) {
+        try { (sql, parameters) = QuerySqlParameters.Bind(dto.Sql, dto.ParameterDefinitions ?? [], dto.Parameters); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+      } else if (dto.Compare || dto.ParameterDefinitions?.Length > 0 || dto.Parameters?.Count > 0) {
+        return BadRequest(new { message = "Compare mode and typed parameters require SQL Server." });
+      }
+      var query = new InteractiveQuery(engine, sql, parameters);
+      if (dto.Compare && !query.ReadOnly) return BadRequest(new { message = "Compare mode requires a single read-only SELECT statement (a WITH CTE is supported)." });
       if (targets.Count != ids.Length) return NotFound(new { message = "One or more connections are unavailable." });
       var connections = new Dictionary<Guid, string>();
       foreach (var target in targets) {
         ct.ThrowIfCancellationRequested();
-        connections[target.Id] = await _db.ConnectionAsync(target, _crypto,
-          purpose: readOnly ? "Read" : "Write",
-          profileId: dto.ProfileSelections?.TryGetValue(target.Id, out var selected) == true ? selected : null);
+        connections[target.Id] = await _db.InteractiveConnectionAsync(target, _crypto,
+          purpose: query.Purpose,
+          profileId: dto.ProfileSelections?.TryGetValue(target.Id, out var selected) == true ? selected : null, ct: ct);
       }
       var byId = targets.ToDictionary(t => t.Id);
       async Task<QueryTargetResultView[]> Execute(Func<QueryExecutionEvent, Task>? report = null) {
@@ -53,14 +60,12 @@ namespace SqlDeploy.Api.Controllers {
           QueryTargetResultView result;
           Func<SqlBatchOutcome, Task>? batchCompleted = report is null ? null : batch => report(new("batch", target.Id, target.Name, Batch:batch));
           try {
-            var script = readOnly
-              ? await _sql.ExecuteReadOnlyQueryWithOutcomeAsync(connections[target.Id], sql, parameters, ct, batchCompleted)
-              : await _sql.ExecuteQueryScriptAsync(connections[target.Id], sql, parameters, ct, batchCompleted);
+            var script = await query.ExecuteAsync(_sql, connections[target.Id], ct, batchCompleted);
             result = new(target.Id, target.Name, QueryResultView.FromScript(script), script.Error, target.ConnectionContext);
           } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw;
           } catch (Exception ex) {
             ct.ThrowIfCancellationRequested();
-            result = new(target.Id, target.Name, null, ex.Message, target.ConnectionContext);
+            result = new(target.Id, target.Name, null, engine == DatabaseEngines.SqlServer ? ex.Message : NativeQuery.Failure, target.ConnectionContext);
           }
           ct.ThrowIfCancellationRequested();
           if (report is not null) await report(new("target", Result:result));
