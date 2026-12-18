@@ -65,9 +65,16 @@ try {
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="root"') {
         throw 'The packaged frontend did not load.'
     }
+    $connectionString = "Server=(localdb)\$instance;Database=master;Integrated Security=true;TrustServerCertificate=true"
+    $discoveryBody = @{ connectionString = $connectionString } | ConvertTo-Json -Compress
+    $discovery = Invoke-RestMethod -Uri "$($session.Url)/api/targets/discover-databases" -Method Post `
+        -Headers $session.Headers -ContentType 'application/json' -Body $discoveryBody -TimeoutSec 30
+    if ($discovery.engine -ne 'SQL Server' -or $discovery.currentDatabase -ne 'master') {
+        throw 'Database discovery did not identify the isolated LocalDB connection.'
+    }
     $body = @{
         name = 'Standalone smoke target'
-        connectionString = "Server=(localdb)\$instance;Database=master;Integrated Security=true;TrustServerCertificate=true"
+        connectionString = $connectionString
         tags = @()
     } | ConvertTo-Json -Compress
     $target = Invoke-RestMethod -Uri "$($session.Url)/api/targets" -Method Post `
@@ -87,7 +94,7 @@ try {
         -Headers $session.Headers -TimeoutSec 15
     if ($persisted.name -ne 'Standalone smoke target') { throw 'Connection metadata did not survive restart.' }
     Test-LocalConnection $session $target.id
-    Write-Output 'Windows standalone ZIP served the frontend and connected to isolated LocalDB before and after restart.'
+    Write-Output 'Windows standalone ZIP served the frontend, discovered isolated LocalDB, and connected before and after restart.'
 }
 finally {
     Stop-Package

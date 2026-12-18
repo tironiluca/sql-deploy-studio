@@ -21,3 +21,17 @@ test('Windows authentication excludes SQL credentials and only emits known optio
   assert.ok(!value.includes('discarded') && !value.includes('Password=') && !value.includes('User ID='))
   assert.ok(value.includes('Encrypt=True;TrustServerCertificate=False;'))
 })
+
+test('server setup can use the SQL login default database',()=>{
+  const value=buildConnectionString({...DEFAULT_CONNECTION_FIELDS,server:'sql.example',username:'reader'},true)
+  assert.equal(value,'Server="sql.example";User ID="reader";Password="";Encrypt=True;TrustServerCertificate=False;Connect Timeout=15;')
+})
+
+test('Entra service principal setup requires credentials and validates the server certificate',()=>{
+  const fields:ConnectionFields={...DEFAULT_CONNECTION_FIELDS,server:'example.database.windows.net',database:'Inventory',
+    authentication:'entra-service-principal',username:'application-id',password:'fake-client-secret',encrypt:false,trustServerCertificate:true}
+  const value=buildConnectionString(fields,true)
+  assert.ok(value.includes('Authentication=Active Directory Service Principal;'))
+  assert.ok(value.includes('Encrypt=True;TrustServerCertificate=False;'))
+  assert.throws(()=>buildConnectionString({...fields,password:''},true),/client secret/)
+})

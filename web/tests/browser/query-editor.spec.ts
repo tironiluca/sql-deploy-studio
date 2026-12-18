@@ -55,7 +55,7 @@ test('typing while IntelliSense loads and accepting completions keeps the cursor
     await writeSql(page, 'SELECT *\nFROM dbo.')
     await page.keyboard.press('Control+Space')
     await expect(page.locator('.suggest-widget.visible')).toContainText('Users')
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
     await expect(page.locator('.query-editor-status')).toContainText('Ln 2, Col 17')
 
     const metadataRequest = page.waitForRequest(r => r.url().endsWith('/objects/dbo/Users'))
@@ -70,7 +70,7 @@ test('typing while IntelliSense loads and accepting completions keeps the cursor
     await page.keyboard.press('Escape')
     await page.keyboard.press('Control+Space')
     await expect(page.locator('.suggest-widget.visible')).toContainText('DisplayName')
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
     await page.keyboard.type(' IS NOT NULL;')
     await page.keyboard.press('Escape')
 

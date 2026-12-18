@@ -8,7 +8,7 @@ Use the workspace selector in the header to switch context. Switching clears pag
 
 A target describes a saved database connection. Its credential profiles contain the encrypted connection strings. A deployment refers to the target and a reviewed credential binding rather than owning a connection string.
 
-Paste a connection string or choose **Build from connection details** when adding a connection or credential profile. The builder supports SQL logins and the application's Windows service identity, enables encryption by default, leaves certificate bypass off by default, and accepts a connection timeout of 1 to 120 seconds. **Use connection details** replaces the current draft; opening or cancelling the builder leaves a pasted string unchanged. Additional SqlClient options can be entered in a pasted string. Password fields clear after a successful save, and switching to Windows authentication discards the SQL login and password entered in the builder.
+When editing a connection or credential profile, paste a replacement string or choose **Build from connection details**. **Use connection details** replaces the current draft. Leave the replacement blank to retain the stored credential. Password fields clear when the editor closes or the authentication mode changes.
 
 **Credentials and sharing** on a connection lets you add or rotate personal credentials, configure a project service profile, classify it as ReadOnly or ReadWrite, disable it, and grant background use. Personal profiles are visible and usable only by their owner. A project service profile permits use by authorized project members without revealing its secret. ReadOnly is an application classification; configure the SQL login with the actual database permissions it should have.
 
@@ -19,6 +19,16 @@ Background deployments and Git Sync need **Allow background deployment and sched
 Before a deployment starts, the server rechecks its requester's account, project permissions, target revision, bound profile revision, and background grant. An edit or revoked grant makes the request fail before SQL execution. Currently running SQL is allowed to finish using the already established identity; interruption and recovery controls belong to the execution reliability milestone.
 
 Use a project workspace for Apply and Rollback. Members with the project Administrator role can approve their own deployment requests; other requesters need a different authorized approver, including after an account display-name change. Approval still requires membership in the configured Windows approver group. Platform administrator status alone does not grant this project exception. Personal workspaces support queries, schema tools, and dry runs. Windows sign-in to the application does not automatically delegate that user's Windows token to SQL Server; Integrated Security in a saved profile uses the server process's available identity.
+
+## Server setup and database discovery
+
+In **Available Connections**, choose **Add connection** and enter a server address and credentials. Leave **Database** blank to use the login's default database, or specify an explicit database for deployments. If you leave **Name** blank in the server form, SQL Deploy uses the database or server address. Choose **Use a connection string** to enter additional SqlClient options.
+
+Select **Discover databases** to list up to 250 online user databases visible to the entered login. Choose a database from the result and select **Add** to save the connection. Discovery requires Query and Manage Connections permissions in the selected workspace. Discovery runs against the entered SQL endpoint and does not save credentials.
+
+For Azure SQL Database or Managed Instance, enter the endpoint and port from your Azure configuration. Select **SQL Server login** or **Microsoft Entra service principal**. For Entra, enter the application client ID and client secret. The structured form uses encrypted connections with certificate validation for Entra. The SQL principal needs access to the target database, and the application host needs network access to the server. [Microsoft SqlClient authentication modes](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/azure-active-directory-authentication)
+
+Azure SQL Database lists databases from the logical server's `master` catalog when the login can access it. With a database-scoped login, enter the database name so discovery can use that catalog. Service tier, service objective, and elastic pool appear when the login has access to that metadata. [Azure SQL database catalog](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql) · [Service objectives](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-service-objectives-azure-sql-database)
 
 ## Sharing and existing history
 

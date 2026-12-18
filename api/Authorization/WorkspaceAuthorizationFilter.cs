@@ -65,6 +65,7 @@ public sealed class WorkspaceAuthorizationFilter(WorkspaceAccess access, Persist
         "DeploymentRecovery" when method != "GET" => WorkspacePermission.Deploy | WorkspacePermission.Query | WorkspacePermission.Approve,
         "Targets" when action == "Query" => WorkspacePermission.Query,
         "Targets" when action == "Test" => WorkspacePermission.Query,
+        "Targets" when action == "DiscoverDatabases" => WorkspacePermission.ManageConnections | WorkspacePermission.Query,
         "Targets" or "TargetsBulk" when method is not "GET" => WorkspacePermission.ManageConnections,
         "Queries" or "Explorer" or "Mcp" => WorkspacePermission.Query,
         "Deployments" when action is "Approve" or "Reject" or "Preview" => WorkspacePermission.Approve,

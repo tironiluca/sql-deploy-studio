@@ -118,7 +118,6 @@ test('small screens keep expanded forms and every setting reachable', async ({ p
   await page.setViewportSize({ width:390, height:600 })
   await setup(page)
   await page.getByRole('button', { name:'Add connection', exact:true }).click()
-  await page.getByRole('button', { name:'Build from connection details', exact:true }).click()
   await expect(page.getByLabel('Server', { exact:true })).toBeVisible()
   await page.getByRole('button', { name:'Add', exact:true }).scrollIntoViewIfNeeded()
   await expect(page.getByRole('button', { name:'Add', exact:true })).toBeInViewport()

@@ -30,6 +30,7 @@ export default function TargetsPage(){
   const [profileTarget,setProfileTarget]=useState<string>()
   const [items,setItems] = useState<Target[]>([])
   const [name,setName] = useState('')
+  const [defaultName,setDefaultName] = useState('')
   const [conn,setConn] = useState('')
   const [tags,setTags] = useState('')
   const [filter,setFilter] = useState('')
@@ -142,7 +143,7 @@ export default function TargetsPage(){
   }
   // Closing the editor discards whatever was typed; a saved or cancelled form never lingers.
   function resetForm(){
-    setEditorOpen(false); setHeaderColor(''); setServerAlias(''); setEditingId(undefined); setName(''); setConn(''); setTags(''); setFolder(''); setEnvironment(''); setDescription(''); setBackground(false)
+    setEditorOpen(false); setHeaderColor(''); setServerAlias(''); setEditingId(undefined); setName(''); setDefaultName(''); setConn(''); setTags(''); setFolder(''); setEnvironment(''); setDescription(''); setBackground(false)
   }
   function openEditor(){ opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setError(''); setMessage(''); setEditorOpen(true) }
   function edit(target:Target){
@@ -155,9 +156,10 @@ export default function TargetsPage(){
   }
   async function save(event:React.FormEvent){
     event.preventDefault()
-    if(busy || loading || !name.trim() || (!editingId && !conn.trim())) return
+    const connectionName = name.trim() || defaultName
+    if(busy || loading || !connectionName || (!editingId && !conn.trim())) return
     setBusy(true); setError(''); setMessage('')
-    const values = { name:name.trim(), tags:tags.split(',').map(s => s.trim()).filter(Boolean), folder, environment, description }
+    const values = { name:connectionName, tags:tags.split(',').map(s => s.trim()).filter(Boolean), folder, environment, description }
     try {
       const current = items.find(t=>t.id===editingId)
       // Only send the grant when it changed: saving it revises the credential, which sends reviewed requests back for review.
@@ -197,16 +199,17 @@ export default function TargetsPage(){
       {canManage && editorOpen && createPortal(<div className="connection-dialog-overlay"><form className="connection-editor connection-dialog" role="dialog" aria-modal="true" onSubmit={save} aria-labelledby="connection-editor-title">
         <div className="connection-editor-heading">
           <h3 id="connection-editor-title">{editingId ? 'Edit connection' : 'Add connection'}</h3>
-          <p className="hint">{editingId ? 'Update the details below, then save your changes.' : 'Start with a name and connection string. Organization and appearance are optional.'}</p>
+          <p className="hint">{editingId ? 'Update the details below, then save your changes.' : 'Enter a server and credentials. Leave Database blank to use the login default.'}</p>
         </div>
         <div className="connection-editor-grid">
           <section className="connection-editor-section" aria-labelledby="connection-details-title">
             <h4 id="connection-details-title">Connection details</h4>
             <label>Name
-              <input ref={nameInput} className="input" required value={name} onChange={e=>setName(e.target.value)} disabled={busy} placeholder="e.g. Production reporting" />
+              <input ref={nameInput} className="input" required={!defaultName} value={name} onChange={e=>setName(e.target.value)} disabled={busy} placeholder={defaultName || 'e.g. Production reporting'} />
             </label>
-            <ConnectionStringEditor key={editingId ?? 'new'} value={conn} onChange={setConn} required={!editingId} disabled={busy}
-              hint={editingId ? 'Leave blank to keep the saved connection string.' : 'Paste a string or use the builder below.'}
+            <ConnectionStringEditor key={editingId ?? 'new'} value={conn} onChange={(value,suggestedName)=>{setConn(value);setDefaultName(suggestedName ?? '')}} required={!editingId} disabled={busy}
+              serverFirst={!editingId} canDiscover={canQuery}
+              hint={editingId ? 'Leave blank to keep the saved connection string.' : undefined}
               placeholder={editingId ? 'Saved connection string is unchanged' : 'Server=…;Database=…;…'}/>
           </section>
           <section className="connection-editor-section" aria-labelledby="connection-organization-title">
@@ -225,7 +228,7 @@ export default function TargetsPage(){
           </section>
           <section className="connection-editor-section connection-appearance" aria-labelledby="connection-appearance-title">
             <h4 id="connection-appearance-title">Appearance <span className="connection-optional">Optional</span></h4>
-            <HeaderColorPicker value={headerColor} onChange={setHeaderColor} disabled={busy} previewName={name || 'Connection name'}/>
+            <HeaderColorPicker value={headerColor} onChange={setHeaderColor} disabled={busy} previewName={name || defaultName || 'Connection name'}/>
           </section>
         </div>
         {error && <p className="error-message connection-editor-error" role="alert">{error}</p>}
@@ -233,7 +236,7 @@ export default function TargetsPage(){
           <label className="schema-toggle connection-background"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} disabled={busy}/>Allow this credential for background deployments and schedules</label>
           <div className="connection-actions">
             <button className="btn nav-button" type="button" disabled={busy} onClick={resetForm}>{editingId ? 'Cancel edit' : 'Cancel'}</button>
-            <button className="btn" type="submit" disabled={busy || loading || !name.trim() || (!editingId && !conn.trim())}>{busy ? 'Please wait…' : editingId ? 'Save changes' : 'Add'}</button>
+            <button className="btn" type="submit" disabled={busy || loading || !(name.trim() || defaultName) || (!editingId && !conn.trim())}>{busy ? 'Please wait…' : editingId ? 'Save changes' : 'Add'}</button>
           </div>
         </div>
       </form></div>,document.body)}

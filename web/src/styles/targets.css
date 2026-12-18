@@ -54,6 +54,8 @@
 .connection-builder { border:1px solid var(--border); border-radius:8px; padding:12px; margin:10px 0 0; min-width:0; }
 .connection-builder .schema-toggle { display:flex; align-items:center; gap:8px; margin:12px 0; }
 .connection-builder .hint { overflow-wrap:anywhere; }
+.connection-discovery { margin-top:12px; }
+.connection-discovery .select { display:block; width:100%; margin-top:4px; }
 .connection-filter {
   display: grid;
   gap: 6px;
