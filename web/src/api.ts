@@ -3,6 +3,7 @@
 // where the caller needs to know *why* a call failed (e.g. a 403 from the
 // approver-group policy) rather than have it look like nothing happened.
 import { readQueryStream, type QueryExecutionEvent } from './sql/queryStream'
+import { standaloneSessionHeaders } from './standaloneSession'
 export type { QueryBatchEvent } from './sql/queryStream'
 let activeWorkspace = ''
 let selectedProfiles:Record<string,string>={}
@@ -17,6 +18,11 @@ export function workspaceFetch(input:string, init?:RequestInit) {
   const headers = new Headers(init?.headers)
   if (activeWorkspace && !headers.has('X-SqlDeploy-Workspace')) headers.set('X-SqlDeploy-Workspace', activeWorkspace)
   if (Object.keys(selectedProfiles).length) headers.set('X-SqlDeploy-Profiles',JSON.stringify(selectedProfiles))
+  const localHeaders = standaloneSessionHeaders()
+  if (localHeaders && new URL(input, window.location.href).origin === window.location.origin) {
+    for (const [name, value] of Object.entries(localHeaders)) headers.set(name, value)
+    return fetch(input, { ...init, headers, redirect: 'error' })
+  }
   return fetch(input, { ...init, headers })
 }
 export async function apiFetch(input: string, init?: RequestInit) {
