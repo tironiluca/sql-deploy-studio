@@ -27,10 +27,12 @@ Set `--Standalone:OpenBrowser=false` to print the session link without opening t
 
 ## Build the ZIP
 
-Install the .NET 8 SDK, Node.js 22 or later, and PowerShell 7.4 or later. Run from the repository root.
+Install the latest serviced .NET 10 SDK, Node.js 22 or later, and PowerShell 7.4 or later. Run from the repository root.
 
 ```powershell
 pwsh -File .\scripts\publish-standalone.ps1
 ```
 
 The script writes `artifacts\SqlDeployStudio-win-x64.zip`. Use `-OutputPath` to choose another ZIP path.
+
+Rebuild and redistribute the ZIP to ship a new .NET runtime patch. Updating .NET on the destination PC does not update the runtime bundled in the ZIP.

@@ -36,7 +36,7 @@ This folder collects topic-based docs that go deeper than the root
 
 ## At a glance
 
-- **API**: ASP.NET Core 8, `api/` — REST controllers + a SignalR hub, SQLite for its
+- **API**: ASP.NET Core 10, `api/` — REST controllers + a SignalR hub, SQLite for its
   own bookkeeping (targets, deployments), Microsoft.Data.SqlClient to talk to
   target SQL Server instances.
 - **Web**: React + Vite + TypeScript, `web/`, served by nginx which also
