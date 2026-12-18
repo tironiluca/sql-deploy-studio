@@ -22,7 +22,7 @@ export default function ImportPage(){
       })
       if(!r.ok){
         const body = await r.json().catch(()=>null)
-        setError(body?.error || body?.title || 'Import failed')
+        setError(body?.message || body?.error || body?.title || 'Import failed')
         return
       }
       const j = await r.json(); setResult(j)
@@ -34,7 +34,7 @@ export default function ImportPage(){
   return (
     <div className="card">
       <h2>Bulk Import – ConnectionStrings JSON</h2>
-      <p>Paste either an object with <span className="kbd">ConnectionStrings</span> or a flat object of name → connection string.</p>
+      <p>For SQL Server connections, paste either an object with <span className="kbd">ConnectionStrings</span> or a flat object of name → connection string.</p>
       <textarea className="textarea" rows={14} value={text} onChange={e=>setText(e.target.value)} />
       <div style={{display:'flex', gap:8, marginTop:8}}>
         <button className="btn" onClick={submit}>Import</button>

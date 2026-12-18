@@ -69,7 +69,7 @@ public sealed class McpController : ControllerBase
         {
             if (name == "database.list_targets")
             {
-                var targets = await _db.Targets.OrderBy(target => target.Name).ToListAsync();
+                var targets = await _db.Targets.Where(t => t.Engine == DatabaseEngines.SqlServer).OrderBy(target => target.Name).ToListAsync();
                 return ToolResult(targets.Select(target => new TargetView(target.Id, target.Name, target.Tags, "********")).ToArray());
             }
 

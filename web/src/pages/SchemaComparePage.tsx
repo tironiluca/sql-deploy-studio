@@ -97,7 +97,7 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
   useEffect(() => {
     if (!isActive) return
     let live = true
-    api.listTargets().then(items => {
+    api.listSqlServerTargets().then(items => {
       if (!live) return
       const first = !defaultsApplied.current
       defaultsApplied.current = true

@@ -133,7 +133,7 @@ public class FleetController : ControllerBase
     // same case-insensitive match the Deploy page's tag filter uses); otherwise all.
     private async Task<List<Target>> SelectTargetsAsync(Guid[]? ids, string[]? tags)
     {
-        var all = await _db.Targets.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
+        var all = await _db.Targets.AsNoTracking().Where(t => t.Engine == DatabaseEngines.SqlServer).OrderBy(t => t.Name).ToListAsync();
         if (ids is { Length: > 0 } && ids.Distinct().Any(id => all.All(t => t.Id != id))) throw new UnauthorizedAccessException("One or more connections are unavailable.");
         var wanted = (tags ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToArray();
         var selected = ids is { Length: > 0 } ? all.Where(t => ids.Contains(t.Id)).ToList()

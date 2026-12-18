@@ -1,6 +1,14 @@
 # Query workspace
 
-The Query page provides an Azure Data Studio-inspired SQL Server workspace with a Monaco editor, connection and object explorer, and a read-only results grid. Editor code, fonts, and workers are bundled with the application; no external editor CDN is required.
+The Query page provides a Monaco editor, connection explorer and read-only results grid. Editor code, fonts and workers are bundled with the application.
+
+## Database engines
+
+Select one or more connections for the same engine. The editor displays the engine and uses its SQL formatter. Mixed-engine selections cannot run. See [connection setup](workspaces.md#server-setup-and-database-discovery).
+
+**PostgreSQL and MySQL** run native SQL as one command per target. Even a SELECT requires Query and Deploy permissions and a ReadWrite profile. The database can commit changes. Use explicit transactions when necessary and finish them within the same run. Each run opens a new session with a 30-second command timeout. Up to 100 result sets are captured. Errors show a provider code when available, with server details withheld.
+
+**SQL Server** also supports guarded read-only SELECTs, GO batches, typed parameters, Compare mode, IntelliSense and Object explorer. The sections below describe the SQL Server workflow.
 
 ## Writing SQL
 

@@ -71,6 +71,7 @@ public sealed class WorkspaceMigrationTests
             await db.Database.ExecuteSqlRawAsync("INSERT INTO Deployments (Id,CreatedAt,RequestedBy,Mode,Versions,TargetIds,Status) VALUES ({0},{1},'original requester',0,'[]','[]','Succeeded')",deployment,DateTime.UtcNow);
             await DatabaseInitializer.EnsureMigratedAsync(db);await WorkspaceBootstrap.MigrateSecretsAsync(db);
             var saved=await db.Targets.SingleAsync();var profile=await db.ConnectionProfiles.SingleAsync();
+            Assert.Equal("sqlserver", saved.Engine);
             Assert.Equal(target,saved.Id);Assert.Equal("legacy",saved.WorkspaceId);Assert.Equal("",saved.EncryptedConnectionString);
             Assert.False(profile.AllowBackgroundUse);Assert.True(profile.IsService);
             Assert.Equal("Server=legacy;Database=example;Password=old-secret",crypto.Decrypt(profile.EncryptedSecret));

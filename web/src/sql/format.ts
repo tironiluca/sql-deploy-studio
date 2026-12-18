@@ -2,10 +2,10 @@ import { format, type IndentStyle } from 'sql-formatter'
 import type { SqlFormatPreferences } from './preferences'
 
 /** Reformats SQL text using the given preferences. Throws on unparsable SQL. */
-export function formatSql(sql: string, preferences: SqlFormatPreferences): string {
+export function formatSql(sql: string, preferences: SqlFormatPreferences, language:'tsql'|'postgresql'|'mysql' = 'tsql'): string {
   const leadingCommaAlias = preferences.indentStyle === 'leadingCommaAlias'
   const formatted = format(sql, {
-    language: 'tsql',
+    language,
     tabWidth: preferences.indentSize,
     useTabs: preferences.useTabs,
     indentStyle: (leadingCommaAlias ? 'standard' : preferences.indentStyle) as IndentStyle,
@@ -15,7 +15,7 @@ export function formatSql(sql: string, preferences: SqlFormatPreferences): strin
     identifierCase: 'preserve',
     linesBetweenQueries: 2,
   })
-  return leadingCommaAlias ? toLeadingCommaAliasStyle(formatted, preferences.indentSize) : formatted
+  return leadingCommaAlias && language === 'tsql' ? toLeadingCommaAliasStyle(formatted, preferences.indentSize) : formatted
 }
 
 function leadingSpaces(line: string): number {

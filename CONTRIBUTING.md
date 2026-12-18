@@ -14,6 +14,10 @@
    dotnet test tests/SqlDeploy.Api.Tests/SqlDeploy.Api.Tests.csproj -c Release
    ```
 
+   The optional native integration tests use `SQLDEPLOY_TEST_POSTGRES_CONNECTION` and
+   `SQLDEPLOY_TEST_MYSQL_CONNECTION` with the [supported connection options](docs/api-reference.md#post-apitargets).
+   Use disposable databases. Each test returns early when its variable is unset.
+
    ```bash
    npm ci
    npm run typecheck

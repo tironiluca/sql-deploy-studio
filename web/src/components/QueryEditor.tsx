@@ -33,6 +33,7 @@ export type QueryMetadata = {
 export type QueryEditorHandle = { getSql:() => string, getStartLine:() => number, insert:(text:string) => void, format:() => void, find:() => void, focus:() => void }
 export type QueryEditorModels = Map<string, { model:monaco.editor.ITextModel, viewState:monaco.editor.ICodeEditorViewState | null }>
 type Props = {
+  engine:import('../connections').DatabaseEngine | 'mixed',
   documentId:string, openDocumentIds:string[],
   models:QueryEditorModels,
   initialValue:string, onChange:(value:string) => void, onRun:() => void,
@@ -56,7 +57,9 @@ export default forwardRef<QueryEditorHandle, Props>(function QueryEditor(props, 
     try {
       const selection = editor.getSelection()
       const range = selection && !selection.isEmpty() ? selection : model.getFullModelRange()
-      const text = formatSql(model.getValueInRange(range), latest.current.preferences.format)
+      const engine = latest.current.engine
+      if (engine === 'mixed') return
+      const text = formatSql(model.getValueInRange(range), latest.current.preferences.format, engine === 'sqlserver' ? 'tsql' : engine)
       editor.pushUndoStop()
       editor.executeEdits('format-sql', [{ range, text }])
       editor.pushUndoStop()
@@ -116,7 +119,7 @@ export default forwardRef<QueryEditorHandle, Props>(function QueryEditor(props, 
       monaco.languages.registerCompletionItemProvider('sql', {
         triggerCharacters:['.'],
         async provideCompletionItems(activeModel, position, _context, token) {
-          if (activeModel !== editor.getModel()) return { suggestions:[] }
+          if (activeModel !== editor.getModel() || latest.current.engine !== 'sqlserver') return { suggestions:[] }
           const model = activeModel
           const metadata = latest.current.metadata
           const version = model.getVersionId()

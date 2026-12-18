@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
 
 namespace SqlDeploy.Api.Models {
-  public record CreateTargetDto(string Name, string ConnectionString, string[]? Tags, string Folder = "", string Environment = "", string Description = "", bool AllowBackgroundUse = false, string? HeaderColor = null, string? ServerAlias = null);
+  public record CreateTargetDto(string Name, string ConnectionString, string[]? Tags, string Folder = "", string Environment = "", string Description = "", bool AllowBackgroundUse = false, string? HeaderColor = null, string? ServerAlias = null, string Engine = DatabaseEngines.SqlServer);
   public record UpdateTargetDto(string Name, string? ConnectionString, string[]? Tags, string? Revision = null, string Folder = "", string Environment = "", string Description = "", bool? AllowBackgroundUse = null, string? HeaderColor = null, string? ServerAlias = null);
-  public record TargetView(Guid Id, string Name, string[] Tags, string ConnectionStringMasked, string? WorkspaceId = null, string? Revision = null, string Folder = "", string Environment = "", string Description = "", bool? AllowBackgroundUse = null, Services.ConnectionContext? ConnectionContext = null, Services.ConnectionContext? EditableConnectionContext = null);
+  public record TargetView(Guid Id, string Name, string[] Tags, string ConnectionStringMasked, string? WorkspaceId = null, string? Revision = null, string Folder = "", string Environment = "", string Description = "", bool? AllowBackgroundUse = null, Services.ConnectionContext? ConnectionContext = null, Services.ConnectionContext? EditableConnectionContext = null, string Engine = DatabaseEngines.SqlServer);
   public record DeploymentRequest(DeployMode Mode, Guid[] TargetIds, string[]? Versions, string? ToVersion, DateTime? ScheduledForUtc = null, Dictionary<Guid, Guid>? ProfileSelections = null, Guid? ReleaseId = null, Guid? PlanId = null, Dictionary<string, System.Text.Json.JsonElement>? Parameters = null);
 
   public record CurrentUserView(string? Name, bool CanApprove);

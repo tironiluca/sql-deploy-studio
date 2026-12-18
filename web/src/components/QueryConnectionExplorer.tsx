@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { engineNames } from '../connections'
 import type { Target } from '../api'
 import { groupConnections, GroupingToggle, serverAliases, serverAliasOf, useConnectionGrouping } from './ConnectionGroups'
 import { useAccountPreference } from '../useAccountPreference'
@@ -8,7 +9,7 @@ import ExplorerIcon from './ExplorerIcon'
 export type ExplorerView = 'connections' | 'objects'
 
 export function connectionDescription(target:Target) {
-  return [target.name, target.connectionContext?.database, target.connectionContext?.server, target.connectionContext?.profileName].filter(Boolean).join(' · ')
+  return [target.name, target.engine && target.engine !== 'sqlserver' && engineNames[target.engine], target.connectionContext?.database, target.connectionContext?.server, target.connectionContext?.profileName].filter(Boolean).join(' · ')
 }
 
 interface Props {
@@ -63,7 +64,7 @@ export default function QueryConnectionExplorer({ targets, selected, onSelection
   const aliases = serverAliases(targets)
   const filtered = targets.filter(target => {
     if ((favoritesOnly && !favorites.value.includes(target.id)) || (selectedOnly && !selected.includes(target.id))) return false
-    const searchable = [target.name, ...target.tags, target.folder, target.environment, target.description, target.connectionContext?.profileName, target.connectionContext?.server, serverAliasOf(target, aliases), target.connectionContext?.database].join(' ').toLocaleLowerCase()
+    const searchable = [target.name, engineNames[target.engine ?? 'sqlserver'], ...target.tags, target.folder, target.environment, target.description, target.connectionContext?.profileName, target.connectionContext?.server, serverAliasOf(target, aliases), target.connectionContext?.database].join(' ').toLocaleLowerCase()
     return terms.every(term => searchable.includes(term))
   })
   const allVisibleSelected = filtered.every(target => selected.includes(target.id))
@@ -78,24 +79,25 @@ export default function QueryConnectionExplorer({ targets, selected, onSelection
   }
 
   function renderConnection(target:Target, nested:boolean) {
+    const native = target.engine && target.engine !== 'sqlserver' ? engineNames[target.engine] : ''
     const context = target.connectionContext
     const favorite = favorites.value.includes(target.id)
     const open = expandedConnections.includes(target.id)
     const databaseOpen = expandedDatabase === target.id && suggestionTarget === target.id
     const details = [context?.server, context?.database, context?.profileName, ...target.tags, target.description].filter(Boolean).join(' · ')
     const status = suggestionTarget === target.id ? metadataLoading ? 'loading' : metadataError ? 'error' : metadataReady ? 'ready' : 'idle' : 'idle'
-    const statusLabel = { loading:'Loading database metadata', error:'Database metadata unavailable', ready:'Database metadata loaded', idle:'Expand the database to browse objects' }[status]
+    const statusLabel = native ? 'Native SQL only' : { loading:'Loading database metadata', error:'Database metadata unavailable', ready:'Database metadata loaded', idle:'Expand the database to browse objects' }[status]
     return <div key={target.id} className={`query-connection-node${nested ? ' is-grouped' : ''}`}>
       <div className={`query-connection${selected.includes(target.id) ? ' checked' : ''}`}>
         <button type="button" className="query-connection-toggle" aria-label={`${open ? 'Collapse' : 'Expand'} ${target.name}`} aria-expanded={open} aria-controls={`connection-databases-${target.id}`} title={`${target.name}${details ? `\n${details}` : ''}`} onClick={() => toggleConnection(target.id)}>
           <ExplorerIcon name="chevron" expanded={open} />
           <span className="query-server-icon"><ExplorerIcon name="server" /><span className={`query-connection-status is-${status}`} title={statusLabel} /></span>
-          <span className="query-tree-label">{target.name}</span>
+          <span className="query-tree-label">{target.name}{native && ' · '+native}</span>
           {target.id === defaultId && <span className="query-connection-default" title="New Query sessions start on this connection">default</span>}
         </button>
         <span id={`query-connection-details-${target.id}`} className="query-tree-description">{details}. {statusLabel}.</span>
         <div className="query-connection-row-actions">
-          <button type="button" className="query-browse-objects" aria-label={`Browse objects for ${target.name}`} title="Open in Object explorer" onClick={() => onBrowse(target.id)}><ExplorerIcon name="objects" /></button>
+          {!native && <button type="button" className="query-browse-objects" aria-label={`Browse objects for ${target.name}`} title="Open in Object explorer" onClick={() => onBrowse(target.id)}><ExplorerIcon name="objects" /></button>}
           <button type="button" className="query-connection-favorite" disabled={!favorites.ready || !!favorites.error} aria-pressed={favorite}
             aria-label={`${favorite ? 'Unfavorite' : 'Favorite'} ${target.name}`} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
             onClick={() => favorites.setValue(favorite ? favorites.value.filter(id => id !== target.id) : [...favorites.value, target.id])}>{favorite ? '★' : '☆'}</button>
@@ -104,7 +106,7 @@ export default function QueryConnectionExplorer({ targets, selected, onSelection
         </div>
       </div>
       {open && <div id={`connection-databases-${target.id}`} className="query-connection-branch">
-        <details className="query-databases-folder" open>
+        {native ? <p className="query-sidebar-hint">{details} · Object explorer requires SQL Server.</p> : <details className="query-databases-folder" open>
           <summary className="query-tree-row"><ExplorerIcon name="chevron" /><ExplorerIcon name="folder" /><span>Databases</span></summary>
           <div className={`query-database-row${databaseOpen ? ' is-active' : ''}`}>
             <button type="button" className="query-tree-row" aria-label={`${databaseOpen ? 'Collapse' : 'Expand'} database ${context?.database || target.name} for ${target.name}`} aria-expanded={databaseOpen} aria-controls={`database-objects-${target.id}`} onClick={() => toggleDatabase(target.id)}>
@@ -113,7 +115,7 @@ export default function QueryConnectionExplorer({ targets, selected, onSelection
             {databaseOpen && <button type="button" className="query-tree-refresh" aria-label={`Refresh database objects for ${target.name}`} title="Refresh database objects" disabled={metadataLoading} onClick={onRefreshMetadata}><ExplorerIcon name="refresh" /></button>}
           </div>
           {databaseOpen && <div id={`database-objects-${target.id}`} className="query-database-objects">{databaseObjects}</div>}
-        </details>
+        </details>}
       </div>}
     </div>
   }

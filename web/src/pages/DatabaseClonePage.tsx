@@ -31,7 +31,7 @@ export default function DatabaseClonePage() {
   useEffect(()=>{loadJobs().catch(e=>setError(e.message));const timer=setInterval(()=>loadJobs().catch(()=>{}),4000);return()=>clearInterval(timer)},[])
 
   useEffect(() => {
-    api.listTargets().then(items => {
+    api.listSqlServerTargets().then(items => {
       setTargets(items)
       setSourceTargetId(items[0]?.id || '')
     }).catch(e=>setError(e.message))

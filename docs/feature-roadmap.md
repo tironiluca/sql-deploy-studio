@@ -249,8 +249,10 @@ targets after measuring the real fleet.
 ## Later scope requiring a concrete need
 
 Revisit server-level objects, permission and SQL Agent job comparison,
-specialized SQL Server features, and other database engines only with a defined
-supported scope. Consider application health probes after SQL validation gates.
+and specialized SQL Server features. PostgreSQL and MySQL currently support
+[connections and interactive queries](query-workspace.md#database-engines).
+Before enabling deployments for either engine, define and test dialect-specific
+batching, transaction boundaries, locking, migration receipts and recovery. Consider application health probes after SQL validation gates.
 Optional AI explanations may summarize diffs or propose drafts through the same
 release and approval controls. Multi-tenant hosting and large distributed
 deployments remain conditional platform work.

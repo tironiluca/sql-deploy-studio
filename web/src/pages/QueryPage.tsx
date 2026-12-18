@@ -1,5 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import * as api from '../api'
+import { engineNames, selectedEngine } from '../connections'
 import type { QueryEditorHandle, QueryEditorModels, QueryMetadata } from '../components/QueryEditor'
 import QueryObjectExplorer, { type ObjectTreeState } from '../components/QueryObjectExplorer'
 import QueryDocumentPane from '../components/QueryDocumentPane'
@@ -77,6 +78,18 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
   const targetsInitialized = useRef(false)
   const metadata = source?.targetId === suggestionTarget && source.revision === refresh ? source.metadata : undefined
   const suggestionConnection = targets.find(target => target.id === suggestionTarget)
+  const sqlServerCatalog = !!suggestionConnection && (suggestionConnection.engine ?? 'sqlserver') === 'sqlserver'
+  const engine = selectedEngine(targets.filter(target=>selected.includes(target.id)))
+  const engineLabel = engine === 'mixed' ? 'Multiple engines' : engineNames[engine]
+  function executionIssue(document:QueryDocument) {
+    const dialect = selectedEngine(targets.filter(target=>document.selected.includes(target.id)))
+    if (dialect === 'mixed') return 'Select connections for a single database engine.'
+    if (dialect === 'sqlserver') return ''
+    if (!canExecuteScripts) return 'Running native SQL requires Deploy permission.'
+    if (document.compareMode) return 'Turn off Compare mode to run native SQL.'
+    if (document.parameters.length) return 'Remove SQL Server parameters before running native SQL.'
+    return ''
+  }
 
   useEffect(() => {
     const executions = running.current
@@ -118,7 +131,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
   useEffect(() => {
     let active = true
     setCatalogError(''); setSource(undefined)
-    if (!suggestionTarget) { setCatalogLoading(false); return }
+    if (!sqlServerCatalog) { setCatalogLoading(false); return }
     setCatalogLoading(true)
     api.getDatabaseCatalog(suggestionTarget).then(catalog => {
       if (!active) return
@@ -160,13 +173,14 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
     }).catch(e => { if (active) setCatalogError(errorMessage(e, 'Could not load database objects.')) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
-  }, [suggestionTarget, refresh])
+  }, [suggestionTarget, refresh, sqlServerCatalog])
 
   async function run(documentId = activeDocumentId) {
     const document = documents.find(document => document.id === documentId)
     if (!document) return
     const { selected, compareMode, sql, parameters, parameterValues } = document
     if(!canQuery){updateDocument(documentId, { error:'Your workspace role does not allow queries.' });return}
+    if (executionIssue(document)) return
     const query = getEditor(documentId)?.getSql() ?? sql
     if (running.current.has(documentId) || selected.length < (compareMode ? 2 : 1) || !query.trim()) return
     const controller = new AbortController()
@@ -286,7 +300,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
   }
 
   return <section className={`query-studio${focused ? ' is-focused' : ''}`} aria-label="SQL query workspace">
-    <div className="query-workspace-heading"><div><StudioIcon name="code" /><h2>Query workspace</h2><span className="query-workspace-subtitle">SQL Server</span></div><div><span className="query-execution-mode" title="Scripts require deployment permission and write-capable credentials">{canExecuteScripts ? 'SQL scripts' : 'Read-only access'}</span><button type="button" className="query-icon-button" aria-label={focused ? 'Exit focus mode' : 'Enter focus mode'} aria-pressed={focused} title="Focus mode · Escape to exit" onClick={() => setFocused(current => !current)}><StudioIcon name="expand" /></button></div></div>
+    <div className="query-workspace-heading"><div><StudioIcon name="code" /><h2>Query workspace</h2><span className="query-workspace-subtitle">{engineLabel}</span></div><div><span className="query-execution-mode" title="Scripts require deployment permission and write-capable credentials">{canExecuteScripts ? 'SQL scripts' : 'Read-only access'}</span><button type="button" className="query-icon-button" aria-label={focused ? 'Exit focus mode' : 'Enter focus mode'} aria-pressed={focused} title="Focus mode · Escape to exit" onClick={() => setFocused(current => !current)}><StudioIcon name="expand" /></button></div></div>
     <div className={`query-workbench ${sidebar ? '' : 'sidebar-hidden'}`} style={sidebar ? ({ '--sidebar-width':`${sidebarWidth}px` } as CSSProperties) : undefined}>
       <nav className="query-activity-bar" aria-label="Query tools">
         <button type="button" className="query-activity-button" aria-label="Connections sidebar" aria-pressed={sidebar && explorerView === 'connections'} title="Connections" onClick={() => { setSidebar(!(sidebar && explorerView === 'connections')); setExplorerView('connections') }}><StudioIcon name="database" /></button>
@@ -303,10 +317,10 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
             initialTree={objectTrees[suggestionTarget]} onTreeChange={tree => setObjectTrees(current => ({ ...current, [suggestionTarget]:tree }))} />}
         </>}
         suggestionTarget={suggestionTarget} onBrowse={id => { setSuggestionTarget(id); setExplorerView('objects'); requestAnimationFrame(() => document.getElementById('query-objects-tab')?.focus()) }} view={explorerView} onViewChange={setExplorerView}>
-        <div className="query-sidebar-title">Object explorer <button type="button" className="query-tool" aria-label="Refresh database metadata" title="Refresh database metadata" disabled={!suggestionTarget || catalogLoading} onClick={() => setRefresh(v => v + 1)}>↻</button></div>
+        <div className="query-sidebar-title">Object explorer <button type="button" className="query-tool" aria-label="Refresh database metadata" title="Refresh database metadata" disabled={!sqlServerCatalog || catalogLoading} onClick={() => setRefresh(v => v + 1)}>↻</button></div>
         <label className="query-suggestions-label">Suggestions database<select className="select" value={suggestionTarget} disabled={!targets.length} onChange={e => setSuggestionTarget(e.target.value)}>{!targets.length && <option value="">No connections</option>}{targets.map(target => <option key={target.id} value={target.id}>{connectionDescription(target)}</option>)}</select></label>
         {suggestionConnection?.connectionContext && <div className="query-schema-details"><strong>{suggestionConnection.connectionContext.database}</strong><span>{suggestionConnection.connectionContext.server}</span></div>}
-        <p className="query-sidebar-hint">Schema for autocomplete only. Use + to insert an object.</p>
+        <p className="query-sidebar-hint">{suggestionConnection && !sqlServerCatalog ? 'Object explorer requires SQL Server.' : 'Schema for autocomplete only. Use + to insert an object.'}</p>
         {catalogLoading && <p className="query-sidebar-hint" role="status">Loading database objects…</p>}
         {catalogError && <p className="query-catalog-error" role="alert">{catalogError} Keyword suggestions remain available. Refresh to retry.</p>}
         {metadata && <QueryObjectExplorer key={`${suggestionTarget}-${refresh}`} metadata={metadata} onInsert={text => getEditor()?.insert(text)} onOpenScript={openObjectScript} />}
@@ -326,12 +340,12 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
           <button type="button" className="query-icon-button query-new-document" aria-label="New SQL query" title="New SQL query (Ctrl+Alt+N)" onClick={() => addDocument()}><StudioIcon name="plus" /></button>
         </div>
         <div className="query-command-bar">
-          <button type="button" className="query-run" disabled={!canQuery || selected.length < (compareMode ? 2 : 1) || !sql.trim() || loading} onClick={() => void run()} title={compareMode ? 'Run the same SELECT on at least two connections (Ctrl+Enter / F5)' : 'Run selection or entire query (Ctrl+Enter / F5)'}>{loading ? 'Executing…' : compareMode ? position.selected ? '▶ Compare selection' : '▶ Run comparison' : position.selected ? '▶ Run selection' : '▶ Run query'}<kbd>F5</kbd></button>
+          <button type="button" className="query-run" disabled={!canQuery || !!executionIssue(currentDocument) || selected.length < (compareMode ? 2 : 1) || !sql.trim() || loading} onClick={() => void run()} title={compareMode ? 'Run the same SELECT on at least two connections (Ctrl+Enter / F5)' : 'Run selection or entire query (Ctrl+Enter / F5)'}>{loading ? 'Executing…' : compareMode ? position.selected ? '▶ Compare selection' : '▶ Run comparison' : position.selected ? '▶ Run selection' : '▶ Run query'}<kbd>F5</kbd></button>
           <button type="button" className="query-tool query-cancel" disabled={!loading} onClick={() => running.current.get(activeDocumentId)?.abort()} title="Cancel execution on all connections for this SQL document"><span aria-hidden="true">■</span> Cancel query</button>
-          <button type="button" className="query-tool" aria-pressed={compareMode} disabled={loading} onClick={() => { updateDocument(activeDocumentId, { compareMode:!compareMode, output:compareMode ? 'results' : 'compare', panelVisible:true, ...(!compareMode ? { editorShare:25 } : {}) }) }} title="Compare a single SELECT across connections with a row and cell diff">Compare mode</button>
+          <button type="button" className="query-tool" aria-pressed={compareMode} disabled={loading || (!compareMode && engine !== 'sqlserver')} onClick={() => { updateDocument(activeDocumentId, { compareMode:!compareMode, output:compareMode ? 'results' : 'compare', panelVisible:true, ...(!compareMode ? { editorShare:25 } : {}) }) }} title="Compare a single SELECT across connections with a row and cell diff">Compare mode</button>
           <span className="query-command-divider" />
           <button type="button" className="query-tool" aria-pressed={sidebar} aria-controls="query-explorer" onClick={() => setSidebar(current => !current)} title="Toggle connections and objects">Explorer</button>
-          <button type="button" className="query-tool" disabled={!sql.trim()} onClick={() => getEditor()?.format()} title="Format selection or entire query (Shift+Alt+F)">Format SQL</button>
+          <button type="button" className="query-tool" disabled={!sql.trim() || engine === 'mixed'} onClick={() => getEditor()?.format()} title="Format selection or entire query (Shift+Alt+F)">Format SQL</button>
           <button type="button" className="query-tool" onClick={() => getEditor()?.find()} title="Find in query (Ctrl+F)">Find</button>
           <button type="button" className="query-tool" aria-pressed={wordWrap} onClick={() => setWordWrap(current => !current)}>Word wrap</button>
           <button type="button" className="query-tool" disabled={!sql.trim()} onClick={saveSql}>Save SQL</button>
@@ -348,7 +362,7 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
           {paneDocumentIds.map((id, index) => {
             const document = documents.find(document => document.id === id)!
             return <div className="query-pane-slot" key={index}>
-              <QueryDocumentPane document={document} documents={documents} targets={targets} targetsLoading={targetsLoading} targetsError={targetsError}
+              <QueryDocumentPane document={document} documents={documents} targets={targets} targetsLoading={targetsLoading} targetsError={targetsError || executionIssue(document)}
                 metadata={source?.targetId === document.suggestionTarget && source.revision === refresh ? source.metadata : undefined}
                 wordWrap={wordWrap} active={id === activeDocumentId} models={editorModels.current} onUpdate={updateDocument}
                 onActivate={setActiveDocumentId} onRun={id => void run(id)} onOpenScript={openComparisonScript} onEditor={registerEditor} onShowConnections={id => { setActiveDocumentId(id); showConnections() }} />
@@ -362,6 +376,6 @@ export default function QueryPage({ isActive = true, preselect }:{ isActive?:boo
         </div>
       </div>
     </div>
-    <div className="query-editor-status"><span className="query-status-connection"><span className={loading ? 'query-status-busy' : 'query-status-dot'} aria-hidden="true">●</span>{loading ? 'Executing query' : selected.length ? `${selected.length} connection${selected.length === 1 ? '' : 's'} selected` : 'No execution connection'}<span className="query-status-hint">Ctrl+Enter run{position.selected ? ' selection' : ''}</span></span><span>Ln {position.line}, Col {position.column}<span className="query-status-language">UTF-8</span><span className="query-status-language">T-SQL</span><button type="button" aria-pressed={panelVisible} onClick={togglePanel} title="Toggle results panel (Ctrl+J)">Results panel</button></span></div>
+    <div className="query-editor-status"><span className="query-status-connection"><span className={loading ? 'query-status-busy' : 'query-status-dot'} aria-hidden="true">●</span>{loading ? 'Executing query' : selected.length ? `${selected.length} connection${selected.length === 1 ? '' : 's'} selected` : 'No execution connection'}<span className="query-status-hint">Ctrl+Enter run{position.selected ? ' selection' : ''}</span></span><span>Ln {position.line}, Col {position.column}<span className="query-status-language">UTF-8</span><span className="query-status-language">{engine === 'sqlserver' ? 'T-SQL' : engineLabel}</span><button type="button" aria-pressed={panelVisible} onClick={togglePanel} title="Toggle results panel (Ctrl+J)">Results panel</button></span></div>
   </section>
 }

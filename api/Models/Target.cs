@@ -1,5 +1,6 @@
 namespace SqlDeploy.Api.Models {
   public class Target : IWorkspaceResource {
+    public string Engine { get; init; } = DatabaseEngines.SqlServer;
     public string? Server { get; set; }
     public string? Database { get; set; }
     public string? HeaderColor { get; set; }

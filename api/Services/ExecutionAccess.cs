@@ -36,6 +36,7 @@ public static class ExecutionAccess
         if (ids.Length == 0) throw new UnauthorizedAccessException("This request has no selected connections. Create a new reviewed request.");
         var targets = await db.Targets.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync();
         if (targets.Count != ids.Distinct().Count()) throw new UnauthorizedAccessException("A selected connection is no longer available.");
+        foreach (var target in targets) DatabaseEngines.RequireSqlServer(target.Engine);
         if (db.ActiveWorkspace is null) return targets;
         if (write && await db.Deployments.AnyAsync(d => d.ReconciledAtUtc == null && (d.Status == DeploymentStatuses.NeedsReconciliation || d.Status == DeploymentStatuses.PartiallyApplied || d.Status == DeploymentStatuses.RollbackFailed)
             && d.TargetIds.Any(id => ids.Contains(id))))

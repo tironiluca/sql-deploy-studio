@@ -108,6 +108,11 @@ public sealed class WorkspaceMiddleware(RequestDelegate next)
             http.Response.StatusCode = 403;
             await http.Response.WriteAsJsonAsync(new { message = "This resource or credential is unavailable in this workspace." });
         }
+        catch (UnsupportedEngineException ex) when (!http.Response.HasStarted)
+        {
+            http.Response.StatusCode = 400;
+            await http.Response.WriteAsJsonAsync(new { message = ex.Message });
+        }
         catch (DbUpdateConcurrencyException) when (!http.Response.HasStarted)
         {
             http.Response.StatusCode = 409;

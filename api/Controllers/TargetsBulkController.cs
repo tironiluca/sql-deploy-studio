@@ -38,6 +38,8 @@ namespace SqlDeploy.Api.Controllers {
 
       var names = entries.Select(e => e.name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
       var existing = await _db.Targets.Where(t => names.Contains(t.Name)).ToListAsync();
+      if (existing.Any(t => t.Engine != DatabaseEngines.SqlServer))
+        return BadRequest(new { message = "SQL Server bulk import cannot replace credentials for another engine." });
       var created = new List<TargetView>();
       var updated = new List<TargetView>();
       foreach (var entry in entries) {

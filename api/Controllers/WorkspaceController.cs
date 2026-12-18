@@ -162,8 +162,12 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
     {
         if (!ConnectionMetadata.ValidColor(request.HeaderColor)) return BadRequest(new { message = "Use a six-digit hex header color." });
         if (!ConnectionMetadata.ValidServerAlias(request.ServerAlias)) return BadRequest(new { message = "Use a server name of 100 characters or fewer, without control characters." });
-        if (!await db.Targets.AnyAsync(t => t.Id == targetId)) return NotFound();
+        var target = await db.Targets.SingleOrDefaultAsync(t => t.Id == targetId);
+        if (target is null) return NotFound();
         if (!access.Permissions.HasFlag(WorkspacePermission.Query)) return Forbid();
+        if (target.Engine != DatabaseEngines.SqlServer && request.AllowBackgroundUse)
+            return BadRequest(new { message = "Background use requires SQL Server." });
+        if (!TargetConnections.Valid(target.Engine, request.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
         if (request.IsService && (!ProjectId.HasValue && access.WorkspaceId != "legacy" || !access.Permissions.HasFlag(WorkspacePermission.ManageConnections))) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 100 || request.Purpose is not ("ReadOnly" or "ReadWrite"))
             return BadRequest(new { message = "Choose a name and a supported credential purpose." });
@@ -182,7 +186,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
             profile.RotatedAtUtc = DateTime.UtcNow; profile.LastSuccessfulTestAtUtc = null;
         }
         profile.ExpiresAtUtc = request.ExpiresAtUtc?.ToUniversalTime();
-        var endpoint = ConnectionMetadata.Parse(crypto.Decrypt(profile.EncryptedSecret));
+        var endpoint = TargetConnections.Endpoint(target.Engine, crypto.Decrypt(profile.EncryptedSecret));
         profile.Server = endpoint.Server; profile.Database = endpoint.Database;
         if (request.HeaderColor is not null) profile.HeaderColor = ConnectionMetadata.Color(request.HeaderColor);
         if (request.ServerAlias is not null) profile.ServerAlias = ConnectionMetadata.ServerAlias(request.ServerAlias);
@@ -272,7 +276,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
         if (original.Revision != revision) return new(targetId, null, "The connection changed. Refresh it before duplicating.");
         var destination = "project:" + projectId;
         if(!await ProjectAuthorization.EnvironmentAllowedAsync(system,destination,user,original.Environment,WorkspacePermission.ManageConnections))return new(targetId,null,"Connection management is not granted in the destination environment.");
-        var copy = new Target { WorkspaceId = destination, Name = original.Name, Folder = original.Folder,
+        var copy = new Target { WorkspaceId = destination, Engine = original.Engine, Name = original.Name, Folder = original.Folder,
             Environment = original.Environment, Description = original.Description, Tags = original.Tags.ToArray() };
         system.Targets.Add(copy);
         var profiles = await system.ConnectionProfiles.AsNoTracking().Where(p => p.TargetId == targetId && p.WorkspaceId == original.WorkspaceId

@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { discoverDatabases, type DatabaseDiscovery } from '../api'
-import { buildConnectionString, DEFAULT_CONNECTION_FIELDS, type ConnectionFields } from '../connections'
+import { buildConnectionString, DEFAULT_CONNECTION_FIELDS, type ConnectionFields, type DatabaseEngine } from '../connections'
 import { errorMessage } from '../errors'
 
 interface Props {
+  engine?: DatabaseEngine
   value: string
   onChange: (value: string, defaultName?:string) => void
   label?: string
@@ -15,16 +16,19 @@ interface Props {
   canDiscover?: boolean
 }
 
-export default function ConnectionStringEditor({value,onChange,label='Connection string',placeholder='Server=…;Database=…;…',required=false,disabled=false,hint,serverFirst=false,canDiscover=false}:Props) {
+export default function ConnectionStringEditor({engine='sqlserver',value,onChange,label='Connection string',placeholder='Server=…;Database=…;…',required=false,disabled=false,hint,serverFirst=false,canDiscover=false}:Props) {
+  const native = engine !== 'sqlserver'
+  const defaultPort = engine === 'postgresql' ? 5432 : 3306
+  const defaults = {...DEFAULT_CONNECTION_FIELDS,engine}
   const hintId = useId()
   const [expanded,setExpanded]=useState(serverFirst)
-  const [fields,setFields]=useState<ConnectionFields>({...DEFAULT_CONNECTION_FIELDS})
+  const [fields,setFields]=useState<ConnectionFields>(defaults)
   const [error,setError]=useState('')
   const [discovery,setDiscovery]=useState<DatabaseDiscovery>()
   const [discovering,setDiscovering]=useState(false)
   const request = useRef<AbortController>()
   const pasted = useRef('')
-  function clearBuilder(){setExpanded(false);setFields({...DEFAULT_CONNECTION_FIELDS});setError('')}
+  function clearBuilder(){setExpanded(false);setFields(defaults);setError('')}
   useEffect(()=>{if(!value && !serverFirst)clearBuilder()},[value,serverFirst])
   useEffect(()=>()=>request.current?.abort(),[])
 
@@ -51,7 +55,7 @@ export default function ConnectionStringEditor({value,onChange,label='Connection
     setExpanded(!expanded)
   }
   function apply(){
-    try {onChange(buildConnectionString(fields));clearBuilder()}
+    try {onChange(buildConnectionString(fields,native));clearBuilder()}
     catch(exception){setError(errorMessage(exception, 'Check the connection details.'))}
   }
   async function discover() {
@@ -63,7 +67,7 @@ export default function ConnectionStringEditor({value,onChange,label='Connection
     request.current = controller
     setDiscovering(true)
     try {
-      const result = await discoverDatabases(connectionString,controller.signal)
+      const result = await discoverDatabases(connectionString,controller.signal,engine)
       if (request.current === controller) setDiscovery(result)
     } catch (exception) {
       if (request.current === controller) setError(errorMessage(exception,'Could not discover databases.'))
@@ -83,22 +87,23 @@ export default function ConnectionStringEditor({value,onChange,label='Connection
       onClick={toggle}>{serverFirst ? expanded ? 'Use a connection string' : 'Enter server details' : 'Build from connection details'}</button>
     {expanded && <fieldset className="connection-builder" disabled={disabled}>
       <legend>{serverFirst ? 'Server details' : 'New connection details'}</legend>
-      {!serverFirst && <p className="hint">These fields create a new connection string when you choose Use connection details. Keep a pasted string to retain additional driver options.</p>}
+      {!serverFirst && <p className="hint">These fields create a new connection string when you choose Use connection details.{!native && ' Keep a pasted string to retain additional driver options.'}</p>}
       <div className="connection-form">
-        <label>Server<input className="input" value={fields.server} placeholder="server,1433 or server\instance" onChange={event=>change({...fields,server:event.target.value})}/></label>
-        <label>Database<input className="input" value={fields.database} placeholder={serverFirst ? 'Login default' : undefined} onChange={event=>change({...fields,database:event.target.value})}/></label>
-        <label>Authentication mode<select className="select" value={fields.authentication} onChange={event=>change({...fields,authentication:event.target.value as ConnectionFields['authentication'],username:'',password:''})}>
+        <label>Server<input className="input" value={fields.server} placeholder={native ? 'db.example.com' : 'server,1433 or server\\instance'} onChange={event=>change({...fields,server:event.target.value})}/></label>
+        {native && <label>Port<input className="input" type="number" min={1} max={65535} value={fields.port === undefined ? defaultPort : Number.isFinite(fields.port) ? fields.port : ''} onChange={event=>change({...fields,port:event.target.valueAsNumber})}/></label>}
+        <label>Database<input className="input" value={fields.database} placeholder={native ? engine === 'postgresql' ? 'postgres' : 'No default database' : serverFirst ? 'Login default' : undefined} onChange={event=>change({...fields,database:event.target.value})}/></label>
+        {!native && <label>Authentication mode<select className="select" value={fields.authentication} onChange={event=>change({...fields,authentication:event.target.value as ConnectionFields['authentication'],username:'',password:''})}>
           <option value="sql">SQL Server login</option><option value="windows">Application service account (Windows)</option>
           <option value="entra-service-principal">Microsoft Entra service principal</option>
-        </select></label>
+        </select></label>}
         {fields.authentication==='windows' ? <p className="hint">SQL Server receives the application's Windows service identity.</p> : <>
-          <label>{entra ? 'Application client ID' : 'SQL login'}<input className="input" autoComplete="off" value={fields.username} onChange={event=>change({...fields,username:event.target.value})}/></label>
+          <label>{entra ? 'Application client ID' : native ? 'Username' : 'SQL login'}<input className="input" autoComplete="off" value={fields.username} onChange={event=>change({...fields,username:event.target.value})}/></label>
           <label>{entra ? 'Client secret' : 'Password'}<input className="input" type="password" autoComplete="new-password" value={fields.password} onChange={event=>change({...fields,password:event.target.value})}/></label>
         </>}
         <label>Connection timeout (seconds)<input className="input" type="number" min={1} max={120} step={1} value={Number.isFinite(fields.connectTimeout) ? fields.connectTimeout : ''} onChange={event=>change({...fields,connectTimeout:event.target.valueAsNumber})}/></label>
       </div>
       <label className="schema-toggle"><input type="checkbox" disabled={entra} checked={entra || fields.encrypt} onChange={event=>change({...fields,encrypt:event.target.checked})}/>Encrypt SQL connection</label>
-      <label className="schema-toggle"><input type="checkbox" disabled={entra} checked={!entra && fields.trustServerCertificate} onChange={event=>change({...fields,trustServerCertificate:event.target.checked})}/>Trust server certificate without validation</label>
+      <label className="schema-toggle"><input type="checkbox" disabled={entra || (native && !fields.encrypt)} checked={!entra && (!native || fields.encrypt) && fields.trustServerCertificate} onChange={event=>change({...fields,trustServerCertificate:event.target.checked})}/>Trust server certificate without validation</label>
       {!serverFirst && <button className="btn" type="button" onClick={apply}>Use connection details</button>}
       {serverFirst && canDiscover && <button className="btn nav-button" type="button" disabled={discovering || !value} onClick={discover}>{discovering ? 'Discovering…' : 'Discover databases'}</button>}
       {discovery && <div className="connection-discovery">

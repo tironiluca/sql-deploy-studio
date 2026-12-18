@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 const targets = [
   { id: 'dev', name: 'Development', tags: ['DEV'], connectionStringMasked: '********' },
   { id: 'qa', name: 'Quality assurance', tags: ['QA'], connectionStringMasked: '********' },
+  { id: 'reporting', name: 'Reporting warehouse', engine: 'mysql', tags: [], connectionStringMasked: '********' },
 ]
 const migrations = [
   { file: '0001_create_users.sql', version: '0001', hasDown: true, modifiedAt: '2026-10-01T12:00:00Z' },
@@ -44,6 +45,7 @@ async function selectInputs(page: Page) {
   await page.getByRole('checkbox', { name: /0001_create_users/ }).check()
   await page.getByRole('button', { name: 'Next: Connections', exact: true }).click()
   await page.getByRole('checkbox', { name: /Development/ }).check()
+  await expect(page.getByRole('checkbox', { name: /Reporting warehouse/ })).toHaveCount(0)
 }
 
 test('requests only the selected second script when the first script is unchecked', async ({ page }) => {
@@ -159,7 +161,9 @@ test('recovers monitoring errors and follows pending approval through completion
   await expect(page.getByRole('button', { name: 'Request approval', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'View in History' }).click()
   await expect(page.getByRole('heading', { name: 'Deployment History' })).toBeVisible()
-  await expect(page.getByText('Showing live status and log updates for the selected deployment.')).toBeVisible()
+  const execution = page.getByRole('region', { name: 'Deployment execution' })
+  await expect(execution.getByRole('heading', { name: 'Apply — Succeeded' })).toBeVisible()
+  await expect(execution.getByRole('tabpanel', { name: 'Connections' })).toContainText('Development')
 })
 
 test('dry runs include initial persisted logs and clear stale rollback input', async ({ page }) => {

@@ -7,6 +7,7 @@ import ConnectionStringEditor from './ConnectionStringEditor'
 type Profile={lastSuccessfulTestAtUtc?:string|null,rotatedAtUtc?:string|null,expiresAtUtc?:string|null,headerColor?:string|null,serverAlias?:string|null,id:string,name:string,purpose:string,isService:boolean,allowBackgroundUse:boolean,disabled:boolean,revision:string}
 export default function ConnectionProfiles({target,onShared}:{target:Target,onShared:()=>void}) {
   const {session}=useWorkspace()
+  const sqlServer=(target.engine ?? 'sqlserver')==='sqlserver'
   const [profiles,setProfiles]=useState<Profile[]>([])
   const [id,setId]=useState('')
   const [expiry,setExpiry]=useState('')
@@ -42,8 +43,8 @@ export default function ConnectionProfiles({target,onShared}:{target:Target,onSh
   return <section className="connection-profiles"><h4>Credentials for {target.name}</h4><p className="hint">Personal credentials are available only to you. Project service credentials can be used by members whose role permits the operation.</p>
     <form onSubmit={save}><label>Credential profile<select className="select" value={id} onChange={e=>choose(e.target.value)}><option value="">New profile</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}{p.isService ? ' (project service)':' (personal)'}</option>)}</select></label>
       <div className="connection-form"><label>Profile name<input className="input" value={name} onChange={e=>setName(e.target.value)} required/></label>
-        <label>Credential purpose<select className="select" value={purpose} onChange={e=>setPurpose(e.target.value)}><option value="ReadOnly">Read only</option><option value="ReadWrite">Read and deploy</option></select></label>
-        <ConnectionStringEditor key={target.id+id} label="Replacement connection string" value={connection} onChange={setConnection} required={!id} disabled={busy} placeholder={id ? 'Leave blank to keep the secret':'Server=…;Database=…;…'}/></div>
+        <label>Credential purpose<select className="select" value={purpose} onChange={e=>setPurpose(e.target.value)}><option value="ReadOnly">{sqlServer ? 'Read only' : 'Connection test only'}</option><option value="ReadWrite">{sqlServer ? 'Read and deploy' : 'Run native SQL'}</option></select></label>
+        <ConnectionStringEditor engine={target.engine} key={target.id+id} label="Replacement connection string" value={connection} onChange={setConnection} required={!id} disabled={busy} placeholder={id ? 'Leave blank to keep the secret':target.engine === 'postgresql' ? 'Host=…;Username=…;Password=…' : 'Server=…;Database=…;…'}/></div>
       <label>Credential expiry (optional)<input className="input" type="datetime-local" value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
       {selected && <p className="hint">Last rotation: {selected.rotatedAtUtc ? new Date(selected.rotatedAtUtc).toLocaleString():'Unknown'} · Last successful test: {selected.lastSuccessfulTestAtUtc ? new Date(selected.lastSuccessfulTestAtUtc).toLocaleString():'Not recorded'} · Expiry: {selected.expiresAtUtc ? new Date(selected.expiresAtUtc).toLocaleString():'Not declared'}</p>}
       {id && <button type="button" className="btn nav-button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await apiFetch(`/api/targets/${target.id}/test?profileId=${id}`,{method:'POST'});await load();setMessage('Selected credential tested successfully.')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}>Test selected credential</button>}
@@ -51,7 +52,7 @@ export default function ConnectionProfiles({target,onShared}:{target:Target,onSh
       <p className="hint">Names this server when grouping by server. Connections on the same server share it.</p>
       <HeaderColorPicker value={headerColor} onChange={setHeaderColor}/>
       {!session.workspaceId.startsWith('user:') && <label className="schema-toggle"><input type="checkbox" checked={service} disabled={!!id} onChange={e=>setService(e.target.checked)}/>Project service credentials</label>}
-      <label className="schema-toggle"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)}/>Allow background deployment and scheduled use</label>
+      {sqlServer && <label className="schema-toggle"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)}/>Allow background deployment and scheduled use</label>}
       <label className="schema-toggle"><input type="checkbox" checked={disabled} onChange={e=>setDisabled(e.target.checked)}/>Disable this profile</label>
       <button className="btn" disabled={busy}>Save credential profile</button>
     </form>
