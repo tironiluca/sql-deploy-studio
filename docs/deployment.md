@@ -16,7 +16,7 @@ This starts three services (`docker-compose.yml`):
 | Service | Image/build | Port | Notes |
 |---|---|---|---|
 | `sqlserver` | `mcr.microsoft.com/mssql/server:2022-latest` | `14333:1433` | Dev SQL Server, password set with `MSSQL_SA_PASSWORD` |
-| `api` | `./api` (ASP.NET Core 8) | `8080:8080` | Swagger UI at `/swagger` in dev |
+| `api` | `./api` (ASP.NET Core 10) | `8080:8080` | Swagger UI at `/swagger` in dev |
 | `web` | `./web` (Vite build served by nginx) | `5173:80` | nginx proxies `/api/*` and `/hubs/*` to `api:8080` |
 
 Open the UI at `http://localhost:5173`. The API is reachable directly at
