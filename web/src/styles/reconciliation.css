@@ -1,0 +1,8 @@
+.history-reconcile { display:block; margin-top:6px; }
+.history-reconciliation-dialog { width:min(960px, calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); box-sizing:border-box; padding:20px; border:1px solid var(--border); border-radius:10px; background:var(--card-alt); color:var(--text); overflow:auto; }
+.history-reconciliation-dialog::backdrop { background:#05080cbf; }
+.history-reconciliation-dialog > header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.history-reconciliation-dialog h3 { margin:0; }
+.history-reconciliation-dialog .history-table-wrap { overflow:auto; }
+.history-reconciliation-dialog .execution-recovery label { display:block; margin:12px 0; }
+.history-reconciliation-dialog textarea { display:block; width:100%; min-height:90px; box-sizing:border-box; margin-top:6px; resize:vertical; }

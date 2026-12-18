@@ -1,0 +1,44 @@
+# SQL Deploy — Documentation
+
+SQL Deploy is a small internal tool for pushing versioned `.sql` migrations to
+one or many SQL Server targets, with dry-run modes, live logs, and automatic
+compensating rollback if a multi-target `Apply` partially fails.
+
+This folder collects topic-based docs that go deeper than the root
+[README.md](../README.md) quick start.
+
+| Doc | Covers |
+|---|---|
+| [backup-retention.md](backup-retention.md) | Encrypted application backups, key recovery rehearsal, offline restore holds, reviewed retention and external backup receipts |
+| [operations.md](operations.md) | Scoped operational timings, worker queues and payload-free .NET metrics |
+| [impact.md](impact.md) | Scoped dependency graphs, size hints and private blocking/duration evidence |
+| [overview.md](overview.md) | What the system does, its components, and how a deployment flows end to end |
+| [deployment.md](deployment.md) | How to run it locally and things to change before running it anywhere shared |
+| [iis-hosting.md](iis-hosting.md) | Running the API directly on Windows Server under IIS, as an alternative to Docker |
+| [migrations.md](migrations.md) | The `.sql` migration file format, versioning, hashing, and rollback semantics |
+| [api-reference.md](api-reference.md) | REST endpoints and the SignalR live-log hub |
+| [security.md](security.md) | Encryption of stored connection strings, key management, and known gaps |
+| [workspaces.md](workspaces.md) | Personal and project workspaces, credential profiles, membership, account preferences, and the legacy migration runbook |
+| [best-practices.md](best-practices.md) | Operational guidance and gotchas learned from reading the implementation |
+| [schema-polling.md](schema-polling.md) | Scheduled schema capture and Git publishing setup, and out-of-band change detection |
+| [fleet.md](fleet.md) | The Fleet tab: migration status matrix, drift from a baseline snapshot, and sandbox Up/Down verification |
+| [reference-data.md](reference-data.md) | Keyed reference-data comparison, explicit deletes, stale-data checks, and reviewed Up/Down data migrations |
+| [git-releases.md](git-releases.md) | Pinned executable Git release sources, frozen migration review branches and draft pull requests |
+| [automation.md](automation.md) | Scoped CI service identities, idempotent release/plan/deployment submissions, polling and evidence |
+| [templates.md](templates.md) | Saved project rollout definitions, typed dependencies and expand/backfill/contract migration drafts |
+| [sandboxes.md](sandboxes.md) | Durable clone jobs, typed row subsets, masks, quarantine, cancellation, expiry and cleanup |
+| [release-records.md](release-records.md) | Append-only team review, advisory decisions, ticket links, notes and joined release evidence |
+| [dashboard.md](dashboard.md) | Scoped personal/project dashboard summaries and explicitly requested profile health probes |
+| [drift-policies.md](drift-policies.md) | Declared environment baselines, exact expiring decisions and reviewed remediation releases |
+| [notifications.md](notifications.md) | Teams/Slack/webhook and email alerts: events, configuration and delivery behaviour |
+| [feature-roadmap.md](feature-roadmap.md) | Remaining implementation work: ownership transfers, data synchronization, delivery integration, schema polling qualification, and operations |
+| [openapi.json](openapi.json) | Generated OpenAPI spec (import into Postman/Insomnia, or view via Swagger UI in dev) |
+
+## At a glance
+
+- **API**: ASP.NET Core 8, `api/` — REST controllers + a SignalR hub, SQLite for its
+  own bookkeeping (targets, deployments), Microsoft.Data.SqlClient to talk to
+  target SQL Server instances.
+- **Web**: React + Vite + TypeScript, `web/`, served by nginx which also
+  reverse-proxies `/api` and `/hubs` to the API container.
+- **Orchestration**: `docker-compose.yml` — SQL Server (dev), API, Web.

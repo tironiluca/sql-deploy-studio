@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "SQL Deploy scoped automation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set token privately in a local/CI environment. Use the same runKey across retries. Human approval remains required. GET evidence downloads contain release SQL; protect artifacts."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://sql-deploy.example.invalid"
+    },
+    {
+      "key": "workspace",
+      "value": "project:00000000-0000-0000-0000-000000000003"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "runKey",
+      "value": "replace-with-stable-build-id"
+    },
+    {
+      "key": "targetId",
+      "value": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "key": "profileId",
+      "value": "00000000-0000-0000-0000-000000000002"
+    },
+    {
+      "key": "releaseId",
+      "value": ""
+    },
+    {
+      "key": "planId",
+      "value": ""
+    },
+    {
+      "key": "deploymentId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Freeze release",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-SqlDeploy-Workspace",
+            "value": "{{workspace}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{runKey}}:release"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"CI example\",\n  \"versions\": [\n    \"0001\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/releases"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful response', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+              "if (pm.response.code < 300) pm.collectionVariables.set('releaseId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Plan exact release",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-SqlDeploy-Workspace",
+            "value": "{{workspace}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{runKey}}:plan"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"releaseId\": \"{{releaseId}}\",\n  \"mode\": \"Apply\",\n  \"targetIds\": [\n    \"{{targetId}}\"\n  ],\n  \"profileSelections\": {\n    \"{{targetId}}\": \"{{profileId}}\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/plans"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful response', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+              "if (pm.response.code < 300) pm.collectionVariables.set('planId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Submit deployment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-SqlDeploy-Workspace",
+            "value": "{{workspace}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{runKey}}:deployment"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"releaseId\": \"{{releaseId}}\",\n  \"planId\": \"{{planId}}\",\n  \"mode\": \"Apply\",\n  \"targetIds\": [\n    \"{{targetId}}\"\n  ],\n  \"profileSelections\": {\n    \"{{targetId}}\": \"{{profileId}}\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/deployments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful response', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+              "if (pm.response.code < 300) pm.collectionVariables.set('deploymentId', pm.response.json().deploymentId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Poll status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-SqlDeploy-Workspace",
+            "value": "{{workspace}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/deployments/{{deploymentId}}/status"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful response', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Download evidence",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-SqlDeploy-Workspace",
+            "value": "{{workspace}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/deployments/{{deploymentId}}/evidence"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful response', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+.manual-button { display: inline-flex; align-items: center; flex-shrink: 0; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--panel-raised); color: var(--muted); font: 500 var(--font-size-control)/20px var(--font-ui); cursor: pointer; }
+.manual-button svg { flex-shrink: 0; width: 18px; height: 18px; }
+.manual-button:hover { background: var(--nav-hover); color: var(--text); }
+.manual-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.manual-panel { position: fixed; inset: 0 0 0 auto; width: min(520px, calc(100vw - 24px)); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--border); background: var(--panel); color: var(--text); box-shadow: -12px 0 40px #0005; }
+.manual-panel::backdrop { background: #0009; }
+.manual-content { display: flex; flex-direction: column; height: 100%; }
+.manual-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 var(--app-header-height, 64px); padding: 0 20px; border-bottom: 1px solid var(--border); }
+.manual-header h2 { margin: 0; }
+.manual-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 28px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.manual-picker { display: block; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.manual-body .select { width: 100%; }
+.manual-topic h3 { margin: 22px 0 8px; font-size: 18px; }
+.manual-topic h4 { margin: 20px 0 8px; color: var(--muted); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+.manual-summary { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--panel-raised); font-size: 14px; line-height: 1.6; }
+.manual-topic ol, .manual-topic ul { margin: 0; padding-left: 22px; font-size: 14px; line-height: 1.6; }
+.manual-topic li + li { margin-top: 8px; }
+.manual-topic > .btn { margin-top: 22px; }
+
+@media (max-width: 900px) {
+  .manual-button { justify-content: center; width: 40px; height: 40px; padding: 0; }
+  .manual-button-label { display: none; }
+  .manual-header, .manual-body { padding-inline: 16px; }
+}

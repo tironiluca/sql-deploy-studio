@@ -1,0 +1,5 @@
+{
+  "name": "CI example",
+  "versions": ["0001"],
+  "sourceRevision": "replace-with-immutable-source-revision"
+}

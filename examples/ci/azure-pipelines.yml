@@ -1,0 +1,20 @@
+# Configure SqlDeployToken as a secret variable. Agent must reach the HTTPS API.
+# Replace the URL, workspace, migration versions, target IDs and profile IDs.
+trigger: none
+pool:
+  vmImage: windows-latest
+steps:
+- pwsh: >-
+    ./examples/ci/submit-release.ps1
+    -BaseUri 'https://sql-deploy.example.invalid/'
+    -Workspace 'project:00000000-0000-0000-0000-000000000003'
+    -RunKey 'build-$(Build.BuildId)'
+    -ReleaseRequestFile examples/ci/release-request.json
+    -PlanRequestFile examples/ci/plan-request.json
+    -EvidenceFile '$(Build.ArtifactStagingDirectory)/deployment-evidence.json'
+  displayName: Submit reviewed deployment and wait
+  env:
+    SQLDEPLOY_CI_TOKEN: $(SqlDeployToken)
+- publish: $(Build.ArtifactStagingDirectory)
+  artifact: deployment-evidence
+  condition: always()

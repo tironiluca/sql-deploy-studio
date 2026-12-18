@@ -1,0 +1,16 @@
+{
+  "name": "SQL Deploy",
+  "short_name": "SQL Deploy",
+  "description": "Deploy and manage SQL database changes.",
+  "icons": [
+    {
+      "src": "/sql-deploy-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "theme_color": "#1a1d2e",
+  "background_color": "#1a1d2e",
+  "display": "standalone"
+}

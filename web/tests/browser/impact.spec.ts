@@ -1,0 +1,10 @@
+import {test,expect} from '@playwright/test'
+import {mockWorkspaceApi} from './workspace-mocks'
+
+test('impact captures explicit scope and labels partial blocking evidence',async({page})=>{
+  let request:any
+  const report={id:'report',sha256:'report-hash',createdAtUtc:'2026-10-20T09:00:00Z',document:{graph:{nodes:[{key:'Table|dbo|Orders',approximateRows:12,allocatedBytes:8192},{key:'View|dbo|Summary'}],edges:[{from:'View|dbo|Summary',to:'Table|dbo|Orders',kind:'Expression'}],missingRoots:[],truncated:false},sizeStatus:'AvailableApproximate',blockingStatus:'PermissionUnavailable',blocking:[],durations:[],durationsTruncated:false,coverage:'Partial static references; dynamic SQL coverage is incomplete.'}}
+  await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;if(path==='/api/targets')return route.fulfill({json:[{id:'target',name:'App',tags:[]}]});if(path==='/api/fleet/status')return route.fulfill({json:{migrations:[],targets:[]}});if(path==='/api/impact'&&route.request().method()==='POST'){request=route.request().postDataJSON();return route.fulfill({json:report})}if(path==='/api/impact')return route.fulfill({json:{items:request?[report]:[]}});return route.fulfill({json:[]})})
+  await mockWorkspaceApi(page);await page.goto('/#fleet');await page.getByRole('tab',{name:'Dependencies and impact',exact:true}).click();const panel=page.getByRole('region',{name:'Dependencies and impact',exact:true})
+  await panel.getByLabel('Impact connection').selectOption('target');await panel.getByLabel('Root object keys').fill('Table|dbo|Orders');await panel.getByLabel('Include current database blocking sample').check();await panel.getByRole('button',{name:'Capture impact report',exact:true}).click();await expect(panel).toContainText('PermissionUnavailable');await expect(panel).toContainText('coverage is incomplete');await expect(panel).toContainText('View|dbo|Summary');expect(request).toEqual({targetId:'target',rootKeys:['Table|dbo|Orders'],depth:2,direction:'Both',includeBlocking:true})
+})

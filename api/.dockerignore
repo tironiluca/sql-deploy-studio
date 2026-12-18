@@ -1,0 +1,15 @@
+bin/
+obj/
+data/
+logs/
+wwwroot/
+WorkspaceMigrations/
+ManagedBackups/
+Migrations/*
+!Migrations/0001_create_users.sql
+*.env
+.env.*
+appsettings.*.local.json
+*.db*
+*.sdbak
+recovered-key.b64

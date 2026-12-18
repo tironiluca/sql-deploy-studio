@@ -1,0 +1,16 @@
+-- +migrate Up
+IF OBJECT_ID('dbo.Users','U') IS NULL
+BEGIN
+  CREATE TABLE dbo.Users (
+    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Email NVARCHAR(255) NOT NULL UNIQUE,
+    CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+  );
+END
+GO
+
+-- +migrate Down
+IF OBJECT_ID('dbo.Users','U') IS NOT NULL
+BEGIN
+  DROP TABLE dbo.Users;
+END

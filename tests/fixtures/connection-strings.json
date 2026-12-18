@@ -1,0 +1,44 @@
+[
+  {
+    "name": "SQL login with separators and quotes",
+    "fields": {
+      "server": "sql.example,1433",
+      "database": "App",
+      "authentication": "sql",
+      "username": "deployer",
+      "password": "demo;only\"quoted",
+      "encrypt": true,
+      "trustServerCertificate": false,
+      "connectTimeout": 15
+    },
+    "connectionString": "Server=\"sql.example,1433\";Database=\"App\";User ID=\"deployer\";Password=\"demo;only\"\"quoted\";Encrypt=True;TrustServerCertificate=False;Connect Timeout=15;"
+  },
+  {
+    "name": "Windows service identity",
+    "fields": {
+      "server": "sql\\instance",
+      "database": "App",
+      "authentication": "windows",
+      "username": "ignored",
+      "password": "discarded",
+      "encrypt": true,
+      "trustServerCertificate": false,
+      "connectTimeout": 15
+    },
+    "connectionString": "Server=\"sql\\instance\";Database=\"App\";Integrated Security=True;Encrypt=True;TrustServerCertificate=False;Connect Timeout=15;"
+  },
+  {
+    "name": "Option-shaped text and Unicode stay literal",
+    "fields": {
+      "server": "host;Database=other",
+      "database": "App\"quoted",
+      "authentication": "sql",
+      "username": "login\";Password=wrong",
+      "password": " leading;Password=wrong;\"é漢字' trailing ",
+      "encrypt": true,
+      "trustServerCertificate": true,
+      "connectTimeout": 45
+    },
+    "connectionString": "Server=\"host;Database=other\";Database=\"App\"\"quoted\";User ID=\"login\"\";Password=wrong\";Password=\" leading;Password=wrong;\"\"é漢字' trailing \";Encrypt=True;TrustServerCertificate=True;Connect Timeout=45;"
+  }
+]

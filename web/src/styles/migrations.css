@@ -1,0 +1,78 @@
+.migration-heading, .migration-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.migration-heading { justify-content: space-between; align-items: flex-start; gap: 12px }
+.migration-heading h2, .migration-heading h3 { margin: 0; overflow-wrap: anywhere }
+.migration-heading .hint { margin-bottom: 0 }
+.migration-tools { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; margin:18px 0 0; min-width:0 }
+.migration-tools:empty { display:none }
+.migration-tools > .personal-migrations, .migration-tools > .template-panel { margin:0; padding:0; border:0 }
+.migration-tools > details { min-width:0; max-width:100% }
+.migration-tools > details[open], .migration-tools > .personal-migrations[data-expanded=true] { flex-basis:100%; border:1px solid var(--border); border-radius:8px; padding:12px; background:var(--card-alt) }
+.migration-list-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px; margin:18px 0 12px }
+.migration-list-summary { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-height:var(--control-height); font-size:var(--font-size-small) }
+.migration-workspace { margin: 20px 0; padding: 16px; background: var(--card-alt); border: 1px solid var(--border); border-radius: 10px; min-width: 0 }
+.migration-editor-dialog { width: min(1120px, calc(100vw - 32px)); height: min(900px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card-alt); color: var(--text); box-shadow: 0 20px 60px #0008; overflow: hidden }
+.migration-editor-dialog::backdrop { background: #05080cbf }
+.migration-editor-dialog .migration-workspace { display: flex; flex-direction: column; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0 }
+.migration-editor-dialog .migration-heading { flex-shrink: 0; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border) }
+.migration-editor-form { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden }
+.migration-editor-body { flex: 1; min-height: 0; overflow: auto }
+.migration-editor-dialog .migration-fields { margin: 0; padding: 16px 20px }
+.migration-editor-footer { flex-shrink: 0; padding: 12px 20px; border-top: 1px solid var(--border) }
+.migration-editor-footer .migration-actions { justify-content: flex-end }
+.migration-editor-footer .error-message { margin: 0 0 12px; overflow-wrap: anywhere }
+@media (max-width: 600px) {
+  .migration-editor-dialog { width: calc(100vw - 16px); height: calc(100dvh - 16px) }
+  .migration-editor-dialog .migration-heading, .migration-editor-dialog .migration-fields, .migration-editor-footer { padding: 12px }
+}
+.migration-fields { border: 0; padding: 0; margin: 14px 0 0; min-width: 0 }
+.migration-fields label, .migration-filter { display: grid; gap: 6px; max-width: 600px }
+.migration-fields > .migration-actions, .migration-workspace > .migration-actions { margin-top: 12px }
+.migration-filter { flex:1 1 280px; max-width:480px; font-size:var(--font-size-control) }
+.migration-caution { border-left: 3px solid var(--warn); padding: 8px 14px; background: var(--panel-raised); margin: 14px 0 }
+.migration-caution p:first-child { margin-top: 0 }
+.migration-preview { max-height: 480px; border: 1px solid var(--border); border-radius: 8px }
+.migration-table-wrapper { overflow: auto; max-height: 560px; border: 1px solid var(--border); border-radius: 10px }
+.migration-table-wrapper:focus-visible, .migration-preview:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.migration-table-wrapper .table { min-width: 780px; border: 0; border-collapse: separate; border-spacing: 0; border-radius: 0; overflow: visible }
+.migration-table-wrapper th { position: sticky; top: 0; z-index: 1; white-space: nowrap }
+.migration-table-wrapper td { vertical-align: middle }
+.migration-table-wrapper input[type=checkbox], .migration-bulk input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--accent-strong); cursor:pointer; vertical-align:middle }
+.migration-table-wrapper input:focus-visible, .migration-bulk input:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.migration-table-wrapper .migration-select-cell { width:40px }
+.migration-table-wrapper tr[data-selected=true] { background:var(--row-selected); box-shadow:inset 3px 0 var(--accent) }
+.migration-table-wrapper tr[data-selected=true]:hover { background:var(--row-hover) }
+.migration-filename { overflow-wrap:anywhere; min-width:200px; font-weight:600 }
+.migration-cell-detail { display:block; color:var(--muted); font-size:var(--font-size-small); font-weight:400; margin-top:2px }
+.migration-group { min-width:150px; overflow-wrap:anywhere }
+.migration-step { display:inline-block; min-width:28px; padding:2px 6px; border:1px solid var(--border); border-radius:5px; text-align:center; font-variant-numeric:tabular-nums; background:var(--card-alt) }
+.migration-rollback { display:inline-block; color:var(--muted); font-size:var(--font-size-small); white-space:nowrap }
+.migration-rollback.has-down { color:var(--ok) }
+.migration-modified { white-space:nowrap; font-variant-numeric:tabular-nums }
+.migration-table-wrapper .migration-delete { color:var(--err); background:transparent; border-color:transparent }
+.migration-table-wrapper .migration-delete:hover:not(:disabled) { color:var(--err); border-color:var(--err) }
+.migration-table-wrapper .migration-empty { text-align:center; padding:32px 16px }
+.migration-table-wrapper .migration-actions { min-width: 200px }
+.migration-metadata-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:12px 0; }
+.migration-metadata-fields label { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.migration-metadata-fields .input { width:100%; min-width:0; }
+.migration-bulk, .personal-migrations { border:1px solid var(--border); border-radius:8px; padding:12px; margin:12px 0; min-width:0; }
+.migration-bulk { margin:0 0 12px; background:var(--card-alt) }
+.migration-selection-bar, .migration-bulk-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px }
+.migration-selection-count { display:grid; gap:2px; min-width:0 }
+.migration-selection-count .hint { font-size:var(--font-size-small) }
+.migration-bulk-fields { margin-top:12px; padding-top:12px; border-top:1px solid var(--border) }
+.migration-bulk-fields > .hint { margin:0; font-size:var(--font-size-control) }
+.migration-bulk-footer label { display:flex; align-items:center; gap:8px; font-size:var(--font-size-control) }
+.migration-bulk input[type=checkbox] { flex-shrink:0 }
+.migration-bulk .migration-metadata-fields { margin-bottom:16px }
+@media (max-width:600px) {
+  .migration-list-toolbar { align-items:stretch; gap:8px }
+  .migration-filter { max-width:none }
+  .migration-selection-bar > .migration-actions { width:100% }
+  .migration-selection-bar > .migration-actions .btn { flex:1 1 auto }
+  .migration-bulk .migration-metadata-fields { grid-template-columns:minmax(0,1fr) }
+  .migration-bulk-footer > .btn { width:100% }
+}
+.personal-migrations .migration-option { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.personal-migrations .migration-option label { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; overflow-wrap:anywhere; }
+.personal-migrations .migration-preview { max-height:300px; overflow:auto; }

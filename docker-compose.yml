@@ -1,0 +1,37 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set a local SQL Server password in .env}
+    ports:
+      - "127.0.0.1:14333:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./api
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SQLDEPLOY_ENCRYPTION_KEY: ${SQLDEPLOY_ENCRYPTION_KEY:?Set a base64-encoded 32-byte key in .env}
+      Authorization__RequiredGroup: ${SQLDEPLOY_REQUIRED_GROUP:?Set your application access group in .env}
+      Authorization__AdministratorGroup: ${SQLDEPLOY_ADMINISTRATOR_GROUP:?Set your administrator group in .env}
+      Authorization__ApproverGroup: ${SQLDEPLOY_APPROVER_GROUP:-}
+      Authorization__LegacyMigrationAccount: ${SQLDEPLOY_LEGACY_MIGRATION_ACCOUNT:-}
+    volumes:
+      - ./api/Migrations:/app/Migrations
+      - ./logs:/app/logs
+      - ./api/data:/app/data
+    depends_on:
+      - sqlserver
+
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - api

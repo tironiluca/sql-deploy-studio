@@ -1,0 +1,46 @@
+export interface ConnectionFields {
+  server: string
+  database: string
+  authentication: 'sql' | 'windows'
+  username: string
+  password: string
+  encrypt: boolean
+  trustServerCertificate: boolean
+  connectTimeout: number
+}
+
+export const DEFAULT_CONNECTION_FIELDS: ConnectionFields = {
+  server: '', database: '', authentication: 'sql', username: '', password: '',
+  encrypt: true, trustServerCertificate: false, connectTimeout: 15,
+}
+
+export function connectionPalette(from:string, to:string, count:number):string[] {
+  const channels = [1, 3, 5].map(index => [
+    parseInt(from.slice(index, index + 2), 16),
+    parseInt(to.slice(index, index + 2), 16),
+  ])
+  return Array.from({ length:count }, (_, index) => {
+    const fraction = index / Math.max(1, count - 1)
+    return '#' + channels.map(([start, end]) => Math.round(start + (end - start) * fraction).toString(16).padStart(2, '0')).join('')
+  })
+}
+
+// ADO.NET connection-string values use doubled quotes inside a quoted value.
+// Quote every text field so separators and option names remain literal values.
+export function buildConnectionString(fields: ConnectionFields): string {
+  if (!fields.server.trim() || !fields.database.trim()) throw new Error('Enter a server and database.')
+  if (!Number.isInteger(fields.connectTimeout) || fields.connectTimeout < 1 || fields.connectTimeout > 120)
+    throw new Error('Connection timeout must be a whole number from 1 to 120 seconds.')
+  if (fields.authentication !== 'sql' && fields.authentication !== 'windows') throw new Error('Choose an authentication mode.')
+  if (fields.authentication === 'sql' && !fields.username.trim()) throw new Error('Enter the SQL login name.')
+  const quote = (value: string) => {
+    if (value.includes('\0')) throw new Error('Connection details cannot contain null characters.')
+    return '"' + value.replaceAll('"', '""') + '"'
+  }
+  const options = [`Server=${quote(fields.server.trim())}`, `Database=${quote(fields.database.trim())}`]
+  if (fields.authentication === 'windows') options.push('Integrated Security=True')
+  else options.push(`User ID=${quote(fields.username)}`, `Password=${quote(fields.password)}`)
+  options.push(`Encrypt=${fields.encrypt ? 'True' : 'False'}`,
+    `TrustServerCertificate=${fields.trustServerCertificate ? 'True' : 'False'}`, `Connect Timeout=${fields.connectTimeout}`)
+  return options.join(';') + ';'
+}

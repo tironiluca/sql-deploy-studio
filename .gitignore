@@ -1,0 +1,43 @@
+# .NET
+api/bin/
+api/obj/
+tests/**/bin/
+tests/**/obj/
+tests/**/TestResults/
+*.user
+*.db
+*.db-shm
+*.db-wal
+
+# Node
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+# Web build copied into the API for combined IIS hosting - see docs/iis-hosting.md
+api/wwwroot/
+/api/data/
+/api/Migrations/*
+!/api/Migrations/0001_create_users.sql
+api/WorkspaceMigrations/
+api/ManagedBackups/
+*.sdbak
+recovered-key.b64
+
+# Logs
+logs/*.log
+api/logs/
+
+# Secrets / local env
+*.env
+.env.*
+!.env.example
+appsettings.*.local.json
+
+# OS / editor
+.vs/
+.vscode/
+*.swp
+/.playwright-mcp/
+*.bak

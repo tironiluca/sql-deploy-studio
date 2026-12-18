@@ -1,0 +1,58 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SQL Deploy API",
+    "version": "1.0.0",
+    "description": "Targets, deployments, migrations upload, and bulk import."
+  },
+  "paths": {
+    "/api/targets": {
+      "get": {
+        "summary": "List targets",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create target",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/targets/bulkJson": {
+      "post": {
+        "summary": "Bulk import connection strings",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/deployments": {
+      "post": {
+        "summary": "Create deployment",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/migrations/upload": {
+      "post": {
+        "summary": "Upload migration file",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,113 @@
+/* Dashboard charts: attention tiles, run outcomes, connection health, expiry meters and the
+   maintenance timeline. Colours come from the shared tokens in dark.css through --tone, so
+   every palette works; state is always shown with a symbol and text as well as colour. */
+
+.dash-tone-ok { --tone: var(--ok) }
+.dash-tone-warn { --tone: var(--warn) }
+.dash-tone-err { --tone: var(--err) }
+.dash-tone-info { --tone: var(--accent) }
+.dash-tone-idle { --tone: var(--muted) }
+
+.dash-scope { margin-top: 22px; min-width: 0 }
+.dash-scope > h3 { margin: 0 0 10px }
+
+/* Attention tiles */
+.dash-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; margin: 0 0 14px; padding: 0; list-style: none }
+.dash-tile { position: relative; display: grid; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-top: 4px solid var(--tone); border-radius: 10px; background: var(--card-alt) }
+.dash-tile:not(.dash-tone-ok) { background: color-mix(in srgb, var(--tone) 11%, var(--card-alt)) }
+.dash-tile-label { padding-right: 28px; font-size: 13px; color: var(--muted) }
+.dash-tile-value { font-size: 34px; font-weight: 650; line-height: 1.15; color: var(--text) }
+.dash-tile-status { font-size: 12px; font-weight: 650; color: var(--muted) }
+.dash-tile-icon { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--tone); color: var(--panel); font-size: 12px; font-weight: 700 }
+
+/* Panels */
+/* Columns rather than a grid so short panels pack under each other instead of leaving gaps
+   beside tall ones; wide panels span every column and split the page into sections. */
+.dash-grid { columns: 360px; column-gap: 12px }
+.dash-panel { break-inside: avoid; min-width: 0; margin: 0 0 12px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-alt) }
+.dash-attn { border-left: 4px solid var(--tone) }
+.dash-wide { column-span: all }
+.dash-panel h4 { margin: 0 0 12px }
+.dash-panel .nav-button { margin-top: 12px }
+.dash-records { margin-top: 12px; font-size: 13px }
+.dash-records summary { cursor: pointer; color: var(--muted) }
+.dash-records ul { margin: 8px 0 0 }
+
+/* Run outcomes */
+.dash-runs-body { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px }
+.dash-runs-main { display: grid; flex: 1 1 320px; gap: 10px; min-width: 0 }
+.dash-ring { display: grid; justify-items: center; gap: 6px; width: 140px; margin: 0 }
+.dash-ring svg { width: 124px; height: 124px }
+.dash-ring-track, .dash-ring-fill { fill: none; stroke-width: 10 }
+.dash-ring-track { stroke: color-mix(in srgb, var(--tone) 22%, transparent) }
+.dash-ring-fill { stroke: var(--tone); stroke-linecap: round; animation: dash-ring .8s ease-out }
+.dash-ring-value { fill: var(--text); font-size: 24px; font-weight: 650 }
+.dash-ring figcaption { display: grid; justify-items: center; font-size: 13px; font-weight: 650 }
+.dash-ring small { font-weight: 400; color: var(--muted) }
+@keyframes dash-ring { from { stroke-dasharray: 0 999 } }
+
+.dash-stack { display: flex; gap: 2px; height: 20px; border-radius: 4px; overflow: hidden }
+.dash-stack.empty { background: var(--border) }
+.dash-seg { flex-basis: 0; min-width: 6px; background: var(--tone) }
+.dash-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted) }
+.dash-legend strong { color: var(--text) }
+.dash-swatch { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 4px; background: var(--tone); color: var(--panel); font-size: 11px; font-weight: 700; vertical-align: -3px }
+
+.dash-strip-wrap { width: fit-content; max-width: 100% }
+.dash-strip { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; padding: 0; list-style: none }
+.dash-cell { display: grid; place-items: center; width: 22px; height: 32px; border-radius: 4px; background: var(--tone); color: var(--panel); font-size: 12px; font-weight: 700; cursor: default; animation: dash-fade .5s ease-out }
+.dash-cell:hover, .dash-cell:focus-visible, .dash-cell.active { outline: 2px solid var(--text); outline-offset: 1px }
+@keyframes dash-fade { from { opacity: 0 } }
+.dash-strip-ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--muted) }
+.dash-readout { min-height: 20px; margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
+
+/* Chips and rows */
+.dash-chips, .dash-rows, .dash-health, .dash-meters { margin: 0; padding: 0; list-style: none }
+.dash-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.dash-rows { display: grid; gap: 8px; font-size: 13px }
+.dash-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere }
+.dash-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--tone) 12%, transparent); font-size: 12.5px; overflow-wrap: anywhere }
+.dash-chip-symbol { display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--tone); color: var(--panel); font-size: 11px; font-weight: 700 }
+.dash-badge { padding: 1px 9px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-size: 12px; font-weight: 650 }
+
+.dash-health { display: grid; gap: 12px; margin-top: 14px }
+.dash-health-name { display: block; margin-bottom: 6px; overflow-wrap: anywhere }
+
+/* Credential expiry meters */
+.dash-meters { display: grid; gap: 12px }
+.dash-meter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px }
+.dash-meter-name { flex: 1 1 120px; min-width: 0; font-weight: 650; overflow-wrap: anywhere }
+.dash-meter-track { flex: 2 1 140px; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--tone) 20%, transparent); overflow: hidden }
+.dash-meter-fill { display: block; height: 100%; border-radius: 5px; background: var(--tone) }
+.dash-meter-label { display: inline-flex; flex: 1 1 170px; align-items: center; gap: 6px; color: var(--muted) }
+
+/* Drift */
+.dash-drift-row { flex-direction: column; align-items: stretch !important }
+.dash-drift-row .dash-stack { height: 12px }
+
+/* Maintenance timeline */
+.dash-timeline { display: grid; gap: 8px }
+.dash-timeline-row { display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr); align-items: center; gap: 10px }
+.dash-timeline-name { font-size: 13px; overflow-wrap: anywhere }
+.dash-axis { font-size: 12px; color: var(--muted) }
+.dash-axis-ends { display: flex; justify-content: space-between }
+.dash-track { position: relative; height: 24px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 8%, transparent) linear-gradient(to right, var(--border) 1px, transparent 1px) 0 0 / 25% 100% }
+.dash-bar { position: absolute; top: 4px; bottom: 4px; border-radius: 4px }
+.dash-bar.window { background: var(--accent) }
+.dash-bar.freeze { border: 1px solid var(--warn); background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 7px) }
+.dash-swatch.dash-bar-key { position: static; border-radius: 4px }
+.dash-swatch.dash-bar-key.window { background: var(--accent) }
+.dash-swatch.dash-bar-key.freeze { border: 1px solid var(--warn); background: repeating-linear-gradient(45deg, var(--warn) 0 2px, transparent 2px 5px) }
+
+@media (max-width: 720px) {
+  .dash-timeline-row { grid-template-columns: minmax(0, 1fr) }
+  .dash-axis > span:first-child { display: none }
+  .dash-runs-body { justify-content: center }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-ring-fill, .dash-cell { animation: none }
+}
+@media (forced-colors: active) {
+  .dash-seg, .dash-cell, .dash-tile-icon, .dash-swatch, .dash-chip-symbol, .dash-bar, .dash-meter-fill { border: 1px solid CanvasText; forced-color-adjust: none }
+  .dash-ring-fill { stroke: Highlight }
+}

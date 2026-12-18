@@ -1,0 +1,89 @@
+.git-sync-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap }
+.git-sync-heading h2, .git-sync-heading h3 { margin: 0 }
+.git-sync-heading p { margin: 8px 0 0; max-width: 760px }
+.git-sync-overview { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 16px 0; margin-top: 8px; border-bottom: 1px solid var(--border) }
+.git-sync-overview strong { font-size: 20px; margin-right: 4px }
+.git-sync-overview > .hint { margin-left: auto; font-size: 13px }
+.git-sync-notice { color: var(--ok); border-left: 3px solid var(--ok); background: var(--panel-raised); padding: 12px 16px; border-radius: 4px }
+.git-sync-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+.git-sync-fields { border: 0; padding: 0; margin: 0; min-width: 0 }
+.git-sync-form-grid { display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: start; gap: 16px; max-width: 950px; margin: 20px 0 }
+.git-sync-form-grid > label { font-weight: 650; padding-top: 8px }
+.git-sync-form-grid .input, .git-sync-form-grid .select { width: 100%; min-width: 0 }
+.git-sync-form-grid .hint { margin: 6px 0 0; font-size: 13px }
+.git-sync-branch { display: flex; align-items: center; gap: 8px }
+.git-sync-branch .input, .git-sync-branch .select { flex: 1 }
+.git-sync-branch .btn { flex-shrink: 0 }
+.git-sync-branch-mode { margin-top: 8px }
+.git-sync-form-actions { margin-top: 16px }
+.git-sync-options { margin: 20px 0 }
+.git-sync-options summary { cursor: pointer; font-weight: 650 }
+.git-sync-options .schema-options { margin-top: 16px }
+.git-sync-options .schema-options > div { min-width: 0 }
+.git-sync-options .schema-option-list { margin-bottom: 12px }
+.git-sync-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin: 20px 0 }
+.git-sync-toolbar label { display: grid; gap: 6px; flex: 1; max-width: 550px; min-width: 0; font-weight: 650 }
+.git-sync-toolbar .input { width: 100% }
+.git-sync-empty { padding: 36px 20px; text-align: center; border: 1px dashed var(--border); border-radius: 10px }
+.git-sync-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px }
+.git-sync-task { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-raised) }
+.git-sync-task.selected { border-color: var(--accent) }
+.git-sync-task-title { display: flex; align-items: flex-start; gap: 8px }
+.git-sync-task-title h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere }
+.git-sync-task-title p { margin: 3px 0 0; overflow-wrap: anywhere }
+.git-sync-task-title > div { min-width: 0; flex: 1 }
+.git-sync-task-select { margin: 3px 0 0; accent-color: var(--accent) }
+.git-sync-bulk { border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 20px; background: var(--panel-raised) }
+.git-sync-bulk .button-row { flex-wrap: wrap }
+.git-sync-bulk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px }
+.git-sync-bulk-setting { min-width: 0 }
+.git-sync-bulk-setting > .schema-toggle:first-child { font-weight: 650; margin-bottom: 12px }
+.git-sync-bulk-input { display: grid; gap: 6px; max-width: 260px }
+.git-sync-bulk-input .input { width: 100%; min-width: 0 }
+.git-sync-badge { display: inline-block; border: 1px solid currentColor; padding: 3px 8px; border-radius: 20px; font-size: 12px; font-weight: 650; white-space: nowrap }
+.git-sync-badge.scheduled, .git-sync-badge.Published, .git-sync-badge.NoChange { color: var(--ok) }
+.git-sync-badge.paused, .git-sync-badge.Cancelled { color: var(--muted) }
+.git-sync-badge.Pending, .git-sync-badge.CaptureRetry { color: var(--warn) }
+.git-sync-badge.Failed { color: var(--err) }
+.git-sync-badge.Capturing, .git-sync-badge.Publishing, .git-sync-badge.Pushing { color: var(--accent) }
+.git-sync-task-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 }
+.git-sync-task-details dt { color: var(--muted); font-size: 12px; margin-bottom: 2px }
+.git-sync-task-details dd { margin: 0; font-size: 13px; overflow-wrap: anywhere }
+.git-sync-task-repository { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.git-sync-full { grid-column: 1 / -1 }
+.git-sync-task-actions, .git-sync-delete .button-row, .git-sync-history .button-row { flex-wrap: wrap }
+.git-sync-task-actions { gap: 6px }
+.git-sync-task-actions .btn { padding: 4px 8px; min-height: 28px; font-size: 12px }
+.git-sync-queue { margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-raised) }
+.git-sync-queue h3 { font-size: 16px }
+.git-sync-queue .git-sync-heading p { margin-top: 4px }
+.git-sync-queue .schema-polling-table-wrap { margin-top: 10px; max-height: 324px; overflow: auto }
+.git-sync-queue-table { min-width: 780px }
+.git-sync-run-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 90px; max-width: 210px; font-size: 13px; white-space: normal }
+.git-sync-run-actions .btn { padding: 4px 8px; min-height: 28px; font-size: 12px; white-space: nowrap }
+.git-sync-queue-table thead th { position: sticky; top: 0; background: var(--panel-raised); z-index: 1 }
+.git-sync-queue-table tbody th, .git-sync-queue-table td { vertical-align: top }
+.git-sync-queue-table tbody th { white-space: normal; overflow-wrap: anywhere }
+.git-sync-queue-table small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px }
+.git-sync-queue-task { border: 0; padding: 0; background: transparent; color: var(--accent); text-align: left; font: inherit; cursor: pointer }
+.git-sync-queue-task:hover { text-decoration: underline }
+.git-sync-delete { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 4px }
+.git-sync-delete p { overflow-wrap: anywhere }
+.git-sync-history { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 24px }
+.git-sync-history .schema-polling-table-wrap { margin-top: 16px }
+.git-sync-runs { min-width: 820px }
+.git-sync-runs td { vertical-align: top }
+.git-sync-changes { display: grid; gap: 3px; white-space: nowrap; font-size: 13px }
+.git-sync-run-detail { margin: 0 0 8px; font-size: 13px }
+.git-sync-run-error { max-width: 420px; color: var(--err); font-size: 13px }
+.git-sync-run-error summary { cursor: pointer }
+.git-sync-run-error p { white-space: pre-wrap; overflow-wrap: anywhere }
+@media (max-width: 640px) {
+  .git-sync-form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .git-sync-form-grid > label { padding-top: 8px }
+  .git-sync-branch { flex-wrap: wrap }
+  .git-sync-branch .input, .git-sync-branch .select { flex-basis: 100% }
+  .git-sync-toolbar { flex-wrap: wrap }
+  .git-sync-toolbar label { flex-basis: 100% }
+  .git-sync-overview > .hint { margin-left: 0; flex-basis: 100% }
+}

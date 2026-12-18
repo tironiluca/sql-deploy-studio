@@ -1,0 +1,113 @@
+/* Fleet page, static-check findings, scheduling, notification and migration-draft UI.
+   Colours come from the shared tokens in dark.css; state is always shown with text
+   or a symbol as well as colour. */
+
+.fleet-page { min-width: 0 }
+.fleet-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px }
+.fleet-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 12px 0 }
+.fleet-toolbar label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0 }
+.fleet-toolbar .schema-toggle { display: inline-flex; align-items: center; align-self: center }
+.fleet-summary, .fleet-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0; padding: 0; list-style: none; font-size: 13px }
+.fleet-summary li { color: var(--muted) }
+.fleet-summary strong { font-size: 18px; color: var(--text); margin-right: 3px }
+.fleet-summary .ok strong { color: var(--ok) }
+.fleet-summary .warn strong { color: var(--warn) }
+.fleet-summary .err strong { color: var(--err) }
+
+.fleet-chip { display: inline-block; padding: 2px 9px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap }
+.fleet-chip.Applied { color: var(--ok) }
+.fleet-chip.Pending, .fleet-chip.Missing { color: var(--warn) }
+.fleet-chip.Drifted, .fleet-chip.Different { color: var(--err) }
+.fleet-chip.Orphaned, .fleet-chip.Extra { color: var(--accent) }
+
+.fleet-matrix-wrap { width: 100%; max-width: 100%; overflow: auto; max-height: 70svh; border: 1px solid var(--border); border-radius: 10px }
+.fleet-matrix-wrap:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.fleet-matrix { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px }
+.fleet-matrix th, .fleet-matrix td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle }
+.fleet-matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--table-header-bg); color: var(--table-header-text); white-space: nowrap }
+.fleet-matrix thead th small { display: block; font-weight: 400; font-size: 11px; color: var(--muted) }
+.fleet-version { font-family: ui-monospace, Menlo, Consolas, monospace }
+.fleet-sticky { position: sticky; left: 0; z-index: 1; background: var(--panel); border-right: 1px solid var(--border); min-width: 180px; max-width: 280px }
+.fleet-matrix thead th.fleet-sticky { z-index: 3; background: var(--table-header-bg) }
+.fleet-target { display: block; font-weight: 650; overflow-wrap: anywhere }
+.fleet-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px }
+.fleet-inline-badge { margin-left: 6px }
+.fleet-cleanup { border:1px solid var(--border); border-radius:10px; padding:14px; margin-block:12px; }
+.fleet-cleanup h4 { margin-top:0; }
+.fleet-cleanup fieldset { min-width:0; border:0; padding:0; margin-block:12px; }
+.fleet-cleanup legend { font-weight:650; margin-bottom:8px; }
+.fleet-cleanup-entries { display:grid; gap:8px; max-height:220px; overflow:auto; margin-bottom:12px; }
+.fleet-cleanup-entries label { display:flex; align-items:center; gap:8px; }
+.fleet-cleanup-entries small { display:block; overflow-wrap:anywhere; }
+.fleet-cleanup-action { font-size:12px; white-space:normal; margin-top:6px; }
+.fleet-cell { white-space: nowrap; font-weight: 600 }
+.fleet-cell.Applied { color: var(--ok) }
+.fleet-cell.Pending { color: var(--warn) }
+.fleet-cell.Drifted { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent) }
+.fleet-cell.Orphaned { color: var(--accent) }
+.fleet-cell.none { color: var(--muted); text-align: center }
+.fleet-error { background: color-mix(in srgb, var(--err) 8%, transparent) }
+.fleet-object-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; max-height: 260px; overflow: auto }
+.fleet-drift-table th[scope="row"] { font-weight: 650 }
+
+.verify-warning { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: 8px; background: var(--panel-raised); font-size: 13px }
+.verify-migrations { margin: 14px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; display: grid; gap: 6px }
+.verify-migrations legend { padding: 0 6px; font-weight: 650; font-size: 13px }
+.verify-migration { display: flex; align-items: center; gap: 8px; cursor: pointer }
+.verify-migration.disabled { opacity: .6; cursor: not-allowed }
+.verify-confirm { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; color: var(--text) }
+.verify-result { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--border); border-left-width: 4px; border-radius: 10px; background: var(--panel-raised) }
+.verify-result.passed { border-left-color: var(--ok) }
+.verify-result.failed { border-left-color: var(--err) }
+.verify-result h4, .verify-result h5 { margin: 0 0 8px }
+.verify-steps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px }
+.verify-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 6px }
+.verify-steps .Passed .verify-step-symbol { color: var(--ok) }
+.verify-steps .Failed .verify-step-symbol { color: var(--err) }
+.verify-steps .Info .verify-step-symbol, .verify-steps .Skipped .verify-step-symbol { color: var(--muted) }
+.verify-step-detail { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+
+/* Static-check findings (approval preview, Deploy page) */
+.finding-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px }
+.finding-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px }
+.finding-badge { display: inline-block; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap }
+.finding-badge.High { color: var(--err) }
+.finding-badge.Warning { color: var(--warn) }
+.finding-badge.Info { color: var(--accent) }
+.finding-line { color: var(--muted); font-size: 12px }
+.finding-counts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px }
+.migration-checks { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input) }
+.migration-checks h4 { margin: 0 0 8px; font-size: 14px }
+.migration-check { margin: 6px 0 }
+.migration-check summary { cursor: pointer }
+.approval-findings { margin: 6px 0 }
+
+/* Scheduling */
+.deploy-schedule { display: grid; gap: 6px; margin: 12px 0 }
+.deploy-schedule label { font-weight: 600; font-size: 13px }
+.deploy-schedule .hint { font-size: 12px; margin: 0 }
+.scheduled-for { color: var(--accent); font-weight: 650 }
+.approval-scheduled { margin-top: 24px }
+
+/* Git Sync */
+.oob-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border: 1px solid var(--warn); border-radius: 20px; color: var(--warn); font-size: 12px; font-weight: 650; white-space: nowrap }
+
+/* Notification settings */
+.notification-settings .button-row { margin: 10px 0 }
+.notification-channels { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 0; list-style: none }
+.notification-events { font-size: 12px; color: var(--muted) }
+
+/* Schema Compare -> migration draft */
+.migration-draft { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel-raised) }
+.migration-draft h3 { margin: 0 0 6px }
+.migration-draft-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 10px 0 }
+.migration-draft-fields label { display: grid; gap: 4px; font-size: 13px; color: var(--muted) }
+.migration-draft-fields .input { min-width: 280px }
+.migration-draft textarea { width: 100%; min-height: 320px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; resize: vertical }
+.migration-draft-warnings { margin: 8px 0; padding-left: 20px; color: var(--warn); font-size: 13px }
+
+@media (max-width: 720px) {
+  .fleet-toolbar > * { flex: 1 1 100% }
+  .fleet-sticky { min-width: 130px }
+  .migration-draft-fields .input { min-width: 0; width: 100% }
+}

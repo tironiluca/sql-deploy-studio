@@ -1,0 +1,6 @@
+.suggest-field { position:relative; min-width:0 }
+.suggest-list { position:absolute; z-index:30; top:100%; left:0; min-width:100%; width:max-content; max-width:min(440px, 90vw); max-height:240px; overflow-y:auto; box-sizing:border-box; margin:4px 0 0; padding:4px; list-style:none; background:var(--panel-raised); color:var(--text); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 22px rgba(0, 0, 0, .35) }
+.suggest-option { display:flex; justify-content:space-between; gap:16px; padding:5px 8px; border-radius:6px; cursor:pointer; font-size:var(--font-size-control); font-weight:400 }
+.suggest-option small { color:var(--muted); white-space:nowrap }
+.suggest-option:hover, .suggest-option[aria-selected="true"] { background:var(--accent-strong); color:var(--on-accent, var(--text)) }
+.suggest-option:hover small, .suggest-option[aria-selected="true"] small { color:inherit }
