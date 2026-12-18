@@ -21,8 +21,11 @@ $app = $null
 $instanceCreated = $false
 
 function Start-Package {
-    $stdout = Join-Path $scratch 'app.stdout'
-    $stderr = Join-Path $scratch 'app.stderr'
+    # Each launch gets a new ephemeral port and session. Never read a previous
+    # process's redirected output while the new process is starting.
+    $launch = [Guid]::NewGuid().ToString('N')
+    $stdout = Join-Path $scratch "$launch.stdout"
+    $stderr = Join-Path $scratch "$launch.stderr"
     $script:app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) `
         -ArgumentList '--Standalone:Port=0', '--Standalone:OpenBrowser=false' `
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
@@ -30,8 +33,13 @@ function Start-Package {
     do {
         if ($app.HasExited) { throw "The standalone executable exited during startup (code $($app.ExitCode))." }
         $log = Get-Content -LiteralPath $stdout -Raw -ErrorAction SilentlyContinue
-        if ($log -match '(http://127\.0\.0\.1:[0-9]+)/#local-session=([A-Za-z0-9_+/=-]+)') {
-            return @{ Url = $Matches[1]; Headers = @{ 'X-SqlDeploy-Local-Session' = $Matches[2] } }
+        # Keep the captures together and wait for the full 32-byte hex token.
+        $link = [regex]::Match([string]$log, '(?<origin>http://127\.0\.0\.1:[0-9]+)/#local-session=(?<token>[A-F0-9]{64})\b')
+        if ($link.Success) {
+            return @{
+                Url = $link.Groups['origin'].Value
+                Headers = @{ 'X-SqlDeploy-Local-Session' = $link.Groups['token'].Value }
+            }
         }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $until)
