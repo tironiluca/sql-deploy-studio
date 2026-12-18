@@ -13,7 +13,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
 {
     [HttpGet("session")]
     public IActionResult Session() => Ok(new WorkspaceSession(access.UserId, User.Identity?.Name ?? "", access.WorkspaceId,
-        access.IsAdministrator, access.Workspaces, access.CanMigrateLegacy, access.LegacyImported, access.LegacyDestroyed, !StandaloneSession.IsOwner(User)));
+        access.IsAdministrator, access.Workspaces, access.CanMigrateLegacy, access.LegacyImported, access.LegacyDestroyed, !StandaloneSession.IsOwner(User) && !BrowserSignIn.IsBrowser(User), BrowserSignIn.IsBrowser(User)));
 
     [HttpPost("legacy/import")]
     public IActionResult ImportLegacy([FromServices] LegacyWorkspaceService legacy)
@@ -53,7 +53,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
         ProjectGroupGrant? group = null;
         if (request.InitialAccess is { } grant)
         {
-            if (StandaloneSession.IsOwner(User))
+            if (StandaloneSession.IsOwner(User) || BrowserSignIn.IsBrowser(User))
                 return BadRequest(new { message = "Active Directory sharing requires shared Windows hosting." });
             if (string.IsNullOrWhiteSpace(grant.Principal) || grant.Principal.Length > 256 ||
                 string.IsNullOrWhiteSpace(grant.Role) || !ProjectAuthorization.Roles.TryGetValue(grant.Role, out var permissions))
@@ -65,7 +65,7 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
                 if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace))
                     return BadRequest(new { message = "Enter the colleague's Windows sign-in as DOMAIN\\username." });
                 var name = principal.ToUpperInvariant();
-                var users = await system.Users.AsNoTracking().Where(u => !u.Disabled && u.DisplayName.ToUpper() == name)
+                var users = await system.Users.AsNoTracking().Where(u => !u.Disabled && !u.IdentityKey.StartsWith("oidc:") && u.DisplayName.ToUpper() == name)
                     .Take(2).ToListAsync(ct);
                 if (users.Count != 1 || AutomationAccess.IsService(users[0]) || users[0].Id == access.UserId)
                     return BadRequest(new { message = "Choose a different, enabled Windows account that has signed in to SQL Deploy Studio once." });
@@ -122,7 +122,13 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
         var roles = ProjectAuthorization.Roles;
         if (!roles.TryGetValue(request.Role, out var permissions)) return BadRequest(new { message = "Choose a supported project role." });
         var name = request.UserName.Trim().ToUpperInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(u => u.DisplayName.ToUpper() == name && !u.Disabled);
+        AppUser? user;
+        if (BrowserSignIn.IsBrowser(User))
+        {
+            if (!Guid.TryParse(name, out var id)) return BadRequest(new { message = "Enter the member's SQL Deploy user ID." });
+            user = await db.Users.SingleOrDefaultAsync(u => u.Id == id && u.IdentityKey.StartsWith("oidc:") && !u.Disabled);
+        }
+        else user = await db.Users.SingleOrDefaultAsync(u => u.DisplayName.ToUpper() == name && !u.Disabled && !u.IdentityKey.StartsWith("oidc:"));
         if (user is null) return BadRequest(new { message = "The user must sign in once before being added to a project." });
         if(AutomationAccess.IsService(user))return BadRequest(new{message="Manage this account through CI service identities; its scope cannot be promoted through project roles."});
         await using var transaction = await db.Database.BeginTransactionAsync();

@@ -3,12 +3,13 @@ import { apiFetch, setActiveWorkspace } from './api'
 import { APP_PREFERENCE_KEY, normalizeAppPreferences } from './appPreferences'
 
 export type Workspace = { id:string, name:string, permissions:string }
-export type Session = { userId:string, name:string, workspaceId:string, isAdministrator:boolean, workspaces:Workspace[], canMigrateLegacy?:boolean, legacyImported?:boolean, legacyDestroyed?:boolean, directorySharingAvailable?:boolean }
+export type Session = { userId:string, name:string, workspaceId:string, isAdministrator:boolean, workspaces:Workspace[], canMigrateLegacy?:boolean, legacyImported?:boolean, legacyDestroyed?:boolean, directorySharingAvailable?:boolean, browserSession?:boolean }
 const WorkspaceContext = createContext<{ session:Session, select:(id:string)=>void, reload:()=>Promise<void> } | null>(null)
 
 export function WorkspaceProvider({children}:{children:ReactNode}) {
   const [session,setSession] = useState<Session>()
   const [error,setError] = useState('')
+  const [expired,setExpired] = useState(false)
   const [switching,setSwitching]=useState(false)
   function apply(next:Session) { setActiveWorkspace(next.workspaceId); setSession(next) }
   async function reload() { apply(await apiFetch('/api/workspace/session') as Session) }
@@ -23,7 +24,20 @@ export function WorkspaceProvider({children}:{children:ReactNode}) {
     if (!preferred || preferred===first.workspaceId || !first.workspaces.some(w=>w.id===preferred)) return apply(first)
     apply(await (apiFetch('/api/workspace/session',{headers:{'X-SqlDeploy-Workspace':preferred}}) as Promise<Session>).catch(()=>first))
   }
-  useEffect(() => { start().catch(e=>setError(e.message)) }, [])
+  useEffect(() => {
+    function expire() { setActiveWorkspace(''); setExpired(true) }
+    window.addEventListener('sql-deploy-sign-in-required', expire)
+    start().catch(e=>setError(e.message))
+    return () => window.removeEventListener('sql-deploy-sign-in-required', expire)
+  }, [])
+  useEffect(() => {
+    if (!session?.browserSession) return
+    const channel = 'BroadcastChannel' in window ? new BroadcastChannel('sql-deploy-session') : null
+    if (channel) channel.onmessage = () => { setActiveWorkspace(''); setExpired(true) }
+    function restored(event:PageTransitionEvent) { if (event.persisted) window.location.reload() }
+    window.addEventListener('pageshow', restored)
+    return () => { channel?.close(); window.removeEventListener('pageshow', restored) }
+  }, [session?.browserSession])
   async function select(id:string) {
     setSwitching(true);setError('')
     try {
@@ -31,6 +45,7 @@ export function WorkspaceProvider({children}:{children:ReactNode}) {
       setActiveWorkspace(next.workspaceId);setSession(next)
     } catch(e){setError((e as Error).message)}finally{setSwitching(false)}
   }
+  if (expired) return <div className="card" role="alert">Your session has ended. <a className="btn" href="/auth/login">Sign in again</a></div>
   if(switching)return <div className="card" role="status">Switching workspace…</div>
   if (!session) return <div className="card" role={error ? 'alert':'status'}>{error || 'Loading your workspace…'}{error && <button className="btn" onClick={()=>{setError('');start().catch(e=>setError(e.message))}}>Retry</button>}</div>
   return <WorkspaceContext.Provider value={{session,select,reload}}>{error && <p role="alert">{error}</p>}{children}</WorkspaceContext.Provider>

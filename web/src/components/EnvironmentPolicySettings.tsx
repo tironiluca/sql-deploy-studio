@@ -18,7 +18,7 @@ function Intervals({label,value,onChange}:{label:string,value:Interval[],onChang
   </fieldset>
 }
 
-export default function EnvironmentPolicySettings() {
+export default function EnvironmentPolicySettings({allowGroups}:{allowGroups:boolean}) {
   const [policies,setPolicies]=useState<Policy[]>([]),[environment,setEnvironment]=useState(''),[revision,setRevision]=useState<string>()
   const [rules,setRules]=useState<Rules>(defaults),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
   const [exception,setException]=useState<Exception>({id:'',releaseId:'',expiresAtUtc:'',reason:'',waive:[]})
@@ -35,11 +35,11 @@ export default function EnvironmentPolicySettings() {
       <label>Approval expiry (minutes)<input className="input" type="number" min={1} max={10080} value={rules.approvalExpiryMinutes} onChange={e=>setRules({...rules,approvalExpiryMinutes:Number(e.target.value)})}/></label>
       <label>Maximum SQL risk<select className="select" value={rules.maximumRisk} onChange={e=>setRules({...rules,maximumRisk:e.target.value})}><option value="Any">Review all findings</option><option value="NoHigh">Block High findings</option><option value="NoWarnings">Block High and Warning findings</option></select></label>
     </div>
-      <label>Windows approver groups (one per line)<textarea className="input" value={rules.approverGroups.join('\n')} onChange={e=>setRules({...rules,approverGroups:e.target.value.split('\n')})}/></label>
+      {(allowGroups || rules.approverGroups.length > 0) && <label>Windows approver groups (one per line)<textarea className="input" value={rules.approverGroups.join('\n')} onChange={e=>setRules({...rules,approverGroups:e.target.value.split('\n')})}/></label>}
       <label>Required assertion IDs (one per line)<textarea className="input" value={rules.requiredAssertions.join('\n')} onChange={e=>setRules({...rules,requiredAssertions:e.target.value.split('\n')})}/></label>
-      <p className="hint">Leave empty for project approvers. Group rules use the signed-in Windows identity and also require project approval permission.</p>
+      {allowGroups && <p className="hint">Leave empty for project approvers. Group rules use the signed-in Windows identity and also require project approval permission.</p>}
       {(['independentApprover','requirePrechecks','requirePostchecks'] as const).map((key,index)=><label className="schema-toggle" key={key}><input type="checkbox" checked={rules[key]} onChange={e=>setRules({...rules,[key]:e.target.checked})}/>{['Require an approver other than the requester','Require pre-deployment SQL checks','Require post-deployment SQL checks'][index]}</label>)}
-      <EnvironmentGrantEditor grants={rules.actionGrants} onChange={actionGrants=>setRules({...rules,actionGrants})}/>
+      <EnvironmentGrantEditor allowGroups={allowGroups} grants={rules.actionGrants} onChange={actionGrants=>setRules({...rules,actionGrants})}/>
       <Intervals label="Maintenance windows" value={rules.maintenanceWindows} onChange={value=>setRules({...rules,maintenanceWindows:value})}/>
       <Intervals label="Freezes" value={rules.freezes} onChange={value=>setRules({...rules,freezes:value})}/>
       <fieldset><legend>Release exceptions</legend><p className="hint">Exceptions are frozen into a plan for one release and environment. Approvers review their reason and expiry; required approvals and SQL checks always apply.</p>

@@ -12,20 +12,22 @@ import { ConnectionLabel, headerStyle } from './ConnectionContext'
 import { connectionDescription } from './QueryConnectionExplorer'
 import StudioIcon from './QueryStudioIcon'
 
-const QueryEditor = lazy(() => import('./QueryEditor'))
+const TouchQueryEditor = lazy(() => import('./TouchQueryEditor'))
+const DesktopQueryEditor = lazy(() => import('./QueryEditor'))
 function returnedRows(result?:QueryResult) { return result?.resultSets?.reduce((total, set) => total + set.rowCount, 0) ?? result?.rowCount ?? 0 }
 function resultTruncated(result?:QueryResult) { return result?.resultSets?.some(set => set.truncated) ?? result?.truncated ?? false }
 
 type Props = {
   document:QueryDocument, documents:QueryDocument[], targets:Target[], targetsLoading:boolean, targetsError:string,
-  metadata?:QueryMetadata, wordWrap:boolean, active:boolean, models:QueryEditorModels,
+  touch:boolean, metadata?:QueryMetadata, wordWrap:boolean, active:boolean, models:QueryEditorModels,
   onUpdate:(id:string, patch:Partial<QueryDocument>) => void,
   onActivate:(id:string) => void, onRun:(id:string) => void, onOpenScript:(script:string, targetId:string) => void,
   onEditor:(id:string, editor:QueryEditorHandle | null) => void, onShowConnections:(id:string) => void,
 }
 
-export default function QueryDocumentPane({ document, documents, targets, targetsLoading, targetsError, metadata, wordWrap, active, models, onUpdate, onActivate, onRun, onOpenScript, onEditor, onShowConnections }:Props) {
+export default function QueryDocumentPane({ touch, document, documents, targets, targetsLoading, targetsError, metadata, wordWrap, active, models, onUpdate, onActivate, onRun, onOpenScript, onEditor, onShowConnections }:Props) {
   const { selected, suggestionTarget, results, activeTarget, output, error, editorError, loading, cancelled, elapsed, runInfo, compareMode, sql, panelVisible, editorShare, comparisonExpanded } = document
+  const QueryEditor = touch ? TouchQueryEditor : DesktopQueryEditor
   const editor = useRef<QueryEditorHandle | null>(null)
   const splitArea = useRef<HTMLDivElement>(null)
   const panelResize = useRef(false)
@@ -59,14 +61,14 @@ export default function QueryDocumentPane({ document, documents, targets, target
       <div><span className="query-execution-label">{compareMode ? 'Compare on' : 'Run on'}</span><strong title={selectedConnections.map(connectionDescription).join('\n')}>{targetsLoading ? 'Loading connections…' : selectedConnections.length ? selectedConnections.map(target => target.name).join(', ') : 'Choose a connection'}</strong><span>{selected.length} selected{compareMode && selected.length < 2 ? ' · Choose at least 2' : ''}</span></div>
       <button type="button" className="query-tool" onClick={() => onShowConnections(document.id)}>Change connections</button>
     </div>
-    <div className="query-breadcrumbs"><span>{document.name}</span><span aria-hidden="true">›</span><span className="query-document-context" title={suggestionConnection ? connectionDescription(suggestionConnection) : undefined}>{engine === 'sqlserver' ? 'Autocomplete: ' + (suggestionConnection?.connectionContext?.database ?? suggestionConnection?.name ?? 'No connection') : engine === 'mixed' ? 'Multiple engines' : engineNames[engine] + ' · Native SQL can commit changes. ReadWrite profile required.'}</span>
+    <div className="query-breadcrumbs"><span>{document.name}</span><span aria-hidden="true">›</span><span className="query-document-context" title={suggestionConnection ? connectionDescription(suggestionConnection) : undefined}>{engine === 'sqlserver' ? touch ? 'T-SQL · Touch editor' : 'Autocomplete: ' + (suggestionConnection?.connectionContext?.database ?? suggestionConnection?.name ?? 'No connection') : engine === 'mixed' ? 'Multiple engines' : engineNames[engine] + ' · Native SQL can commit changes. ReadWrite profile required.'}</span>
       {(engine === 'sqlserver' || document.parameters.length > 0) && <QueryParameters key={document.id} definitions={document.parameters} values={document.parameterValues} disabled={loading}
         onDefinitions={parameters=>onUpdate(document.id,{parameters})} onValues={parameterValues=>onUpdate(document.id,{parameterValues})}/>}
     </div>
     {targetsError && <p className="query-inline-error" role="alert">{targetsError}</p>}
     <div className={`query-split-area${panelVisible ? '' : ' panel-hidden'}${panelVisible && output === 'compare' && comparisonExpanded ? ' comparison-expanded' : ''}`} ref={splitArea} style={{ '--editor-share':`${editorShare}%` } as CSSProperties}>
     <div className="query-editor-resize" id={`query-document-panel-${document.id}`} role="tabpanel" aria-labelledby={`tab-${document.id}`}>
-      <Suspense fallback={<div className="query-editor-loading">Loading SQL editor…</div>}><QueryEditor engine={engine} ref={handle => { editor.current = handle; onEditor(document.id, handle) }} models={models} documentId={document.id} openDocumentIds={documents.map(document => document.id)} initialValue={sql} onChange={sql => onUpdate(document.id, { sql })} onRun={() => onRun(document.id)} metadata={metadata} onError={editorError => onUpdate(document.id, { editorError })} wordWrap={wordWrap} onPosition={(line, column, selected) => onUpdate(document.id, { position:{ line, column, selected } })} /></Suspense>
+      <Suspense fallback={<div className="query-editor-loading">Loading SQL editor…</div>}><QueryEditor key={touch ? document.id : undefined} range={document.position.range} engine={engine} ref={handle => { editor.current = handle; onEditor(document.id, handle) }} models={models} documentId={document.id} openDocumentIds={documents.map(document => document.id)} initialValue={sql} onChange={sql => onUpdate(document.id, { sql })} onRun={() => onRun(document.id)} metadata={metadata} onError={editorError => onUpdate(document.id, { editorError })} wordWrap={wordWrap} onPosition={(line, column, selected, range) => onUpdate(document.id, { position:{ line, column, selected, range } })} /></Suspense>
     </div>
     {editorError && <p className="query-inline-error" role="alert">{editorError}</p>}
     {panelVisible && <><div className="query-panel-resize" role="separator" tabIndex={0} aria-label="Resize results panel" aria-orientation="horizontal" aria-valuemin={20} aria-valuemax={80} aria-valuenow={editorShare}

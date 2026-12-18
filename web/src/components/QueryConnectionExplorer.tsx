@@ -31,6 +31,7 @@ interface Props {
   onRefreshMetadata:() => void
   view:ExplorerView
   onViewChange:(view:ExplorerView) => void
+  onDone?:()=>void
   hidden:boolean
   children:ReactNode
 }
@@ -51,7 +52,7 @@ function groupColor(name:string, targets:Target[]) {
   return saved || colors[Array.from(name).reduce((hash, char) => hash + char.charCodeAt(0), 0) % colors.length]
 }
 
-export default function QueryConnectionExplorer({ targets, selected, onSelectionChange, loading, onReload, defaultId, preferenceError, onDefaultChange, suggestionTarget, onBrowse, onExplore, databaseObjects, metadataLoading, metadataReady, metadataError, onRefreshMetadata, view, onViewChange, hidden, children }:Props) {
+export default function QueryConnectionExplorer({ targets, selected, onSelectionChange, loading, onReload, defaultId, preferenceError, onDefaultChange, suggestionTarget, onBrowse, onExplore, databaseObjects, metadataLoading, metadataReady, metadataError, onRefreshMetadata, view, onViewChange, hidden, onDone, children }:Props) {
   const grouping = useConnectionGrouping()
   const favorites = useAccountPreference<string[]>('connection-favorites', [], value => Array.isArray(value) ? value : [])
   const [search, setSearch] = useState('')
@@ -169,5 +170,6 @@ export default function QueryConnectionExplorer({ targets, selected, onSelection
       </div>
     </div>
     <div id="query-objects-panel" className="query-sidebar-panel" role="tabpanel" aria-labelledby="query-objects-tab" hidden={view !== 'objects'}>{children}</div>
+    {onDone && <button type="button" className="query-tool" onClick={onDone}>Done</button>}
   </aside>
 }

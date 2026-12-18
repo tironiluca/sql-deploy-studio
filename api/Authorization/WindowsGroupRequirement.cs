@@ -27,7 +27,7 @@ public sealed class WindowsGroupHandler : AuthorizationHandler<WindowsGroupRequi
 
     internal static bool IsMember(ClaimsPrincipal user,string group)
     {
-        if(user.Identity?.AuthenticationType==Services.AutomationAccess.Scheme || StandaloneSession.IsOwner(user))return false;
+        if(user.Identity?.AuthenticationType==Services.AutomationAccess.Scheme || StandaloneSession.IsOwner(user) || BrowserSignIn.IsBrowser(user))return false;
         if(user.IsInRole(group) || user.Claims.Any(claim=>claim.Type==ClaimTypes.Role && string.Equals(claim.Value,group,StringComparison.OrdinalIgnoreCase)))return true;
         var sid=group.StartsWith("S-1-",StringComparison.OrdinalIgnoreCase)?group:null;
         if(OperatingSystem.IsWindows()) {

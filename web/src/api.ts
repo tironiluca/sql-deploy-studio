@@ -24,7 +24,11 @@ export function workspaceFetch(input:string, init?:RequestInit) {
     for (const [name, value] of Object.entries(localHeaders)) headers.set(name, value)
     return fetch(input, { ...init, headers, redirect: 'error' })
   }
-  return fetch(input, { ...init, headers })
+  return fetch(input, { ...init, headers }).then(response => {
+    if (response.status === 401 && response.headers.get('X-SqlDeploy-SignIn') === 'required')
+      window.dispatchEvent(new Event('sql-deploy-sign-in-required'))
+    return response
+  })
 }
 export async function apiFetch(input: string, init?: RequestInit) {
   return readApiResponse(await workspaceFetch(input, init))

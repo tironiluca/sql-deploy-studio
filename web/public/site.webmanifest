@@ -1,5 +1,8 @@
 {
-  "name": "SQL Deploy",
+  "name": "SQL Deploy Studio",
+  "id": "/",
+  "scope": "/",
+  "start_url": "/",
   "short_name": "SQL Deploy",
   "description": "Deploy and manage SQL database changes.",
   "icons": [

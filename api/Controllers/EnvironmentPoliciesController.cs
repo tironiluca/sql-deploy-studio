@@ -22,6 +22,9 @@ public sealed class EnvironmentPoliciesController(AppDbContext db) : ControllerB
         if(db.ActiveWorkspace?.StartsWith("project:")!=true)return BadRequest(new {message="Environment policies belong to a shared project."});
         if(request.Environment is null || request.Environment.Length>100 || request.Rules is null)return BadRequest(new {message="Use an environment name of at most 100 characters and policy rules."});
         try{EnvironmentPolicies.Validate(request.Rules);}catch(InvalidOperationException ex){return BadRequest(new {message=ex.Message});}
+        if (HttpContext?.User is { } principal && Authorization.BrowserSignIn.IsBrowser(principal)
+            && (request.Rules.ApproverGroups is { Length: > 0 } || request.Rules.ActionGrants?.Any(g => g.GroupSid != null) == true))
+            return BadRequest(new { message = "Windows group rules require shared Windows authentication." });
         var users=(request.Rules.ActionGrants ?? []).Where(g=>g.UserId.HasValue).Select(g=>g.UserId!.Value).Distinct().ToArray();
         if(await db.Users.CountAsync(u=>users.Contains(u.Id) && !u.Disabled)!=users.Length)return BadRequest(new {message="Environment grants must reference enabled accounts that have signed in."});
         var environment=EnvironmentPolicies.EnvironmentKey(request.Environment);
