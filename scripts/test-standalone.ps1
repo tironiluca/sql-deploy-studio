@@ -32,9 +32,21 @@ function Start-Package {
     $until = [DateTime]::UtcNow.AddSeconds(90)
     do {
         if ($app.HasExited) { throw "The standalone executable exited during startup (code $($app.ExitCode))." }
-        $log = Get-Content -LiteralPath $stdout -Raw -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $stdout -PathType Leaf)) {
+            Start-Sleep -Milliseconds 250
+            continue
+        }
+        # A redirected file can be empty until the first write. ReadToEnd
+        # always returns a string, even when we reach EOF immediately.
+        $stream = [IO.File]::Open($stdout, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $reader = [IO.StreamReader]::new($stream)
+        try { $log = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        if ([string]::IsNullOrEmpty($log)) {
+            Start-Sleep -Milliseconds 250
+            continue
+        }
         # Keep the captures together and wait for the full 32-byte hex token.
-        $link = [regex]::Match([string]$log, '(?<origin>http://127\.0\.0\.1:[0-9]+)/#local-session=(?<token>[A-F0-9]{64})\b')
+        $link = [regex]::Match($log, '(?<origin>http://127\.0\.0\.1:[0-9]+)/#local-session=(?<token>[A-F0-9]{64})\b')
         if ($link.Success) {
             return @{
                 Url = $link.Groups['origin'].Value
