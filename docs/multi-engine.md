@@ -28,7 +28,9 @@ registrations and snapshots keep their default engine.
 
 - Use the engine’s native SQL syntax. `GO`, T-SQL transaction adaptation,
   SQL Server constraint renaming and column-order rewriting are SQL Server
-  features, not portable SQL.
+  features, not portable SQL. The shared migration library is not dialect-tagged;
+  select only migrations written for the target engine. Native lint checks the
+  transaction policy, not all SQL syntax or semantics.
 - Specify the database explicitly, grant least privilege, verify server TLS
   certificates and give unattended operations explicit profile permission.
 - Bulk import accepts the original SQL Server form and structured entries:
@@ -56,7 +58,8 @@ registrations and snapshots keep their default engine.
 - Native clones copy ordinary table structures and selected data into a
   **distinct empty disposable database**. They are not database backup or
   restore utilities and do not recreate every source database feature,
-  including source-defined code and triggers. Verify supported structures
+  including source-defined code, defaults, checks, triggers, and additional
+  indexes. Verify supported structures
   and mask sensitive data before use.
 - External backup receipts record operator-reported results for any engine;
   the app does not execute or independently verify those native backups.
