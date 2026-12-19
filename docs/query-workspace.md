@@ -8,7 +8,7 @@ Select one or more connections for the same engine. The editor displays the engi
 
 **PostgreSQL and MySQL** run native SQL as one command per target. Even a SELECT requires Query and Deploy permissions and a ReadWrite profile. The database can commit changes. Use explicit transactions when necessary and finish them within the same run. Each run opens a new session with a 30-second command timeout. Up to 100 result sets are captured. Errors show a provider code when available, with server details withheld.
 
-**SQL Server** also supports guarded read-only SELECTs, GO batches, typed parameters, Compare mode, IntelliSense and Object explorer. The sections below describe the SQL Server workflow.
+The three engines support typed parameters, guarded read-only Compare mode, IntelliSense and Object explorer. For PostgreSQL and MySQL, Compare accepts a conservative single SELECT without comments, locking clauses or custom function calls; results are capped at 1,000 rows per result set. SQL Server also supports a single guarded WITH query and GO batches. Generated scripts and suggestions follow the selected engine. The sections below include SQL Server-specific examples; see the [compatibility matrix](multi-engine.md).
 
 ## Writing SQL
 

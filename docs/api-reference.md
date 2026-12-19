@@ -49,7 +49,7 @@ List all registered targets. Connection strings are always returned masked
 
 ### `POST /api/targets`
 
-The optional `engine` is `sqlserver` (default, including Azure SQL), `postgresql` or `mysql`. Target responses include this stable identifier. Updates retain the engine. Profiles use the target engine and background grants require SQL Server. Bulk import is SQL Server only and rejects name collisions with other engines.
+The optional `engine` is `sqlserver` (default, including Azure SQL), `postgresql` or `mysql`. Target responses include this stable identifier. Updates retain the engine. Profiles use the target engine. Background access requires an explicit grant on that profile. Bulk import accepts legacy string-valued SQL Server entries or an object containing `engine` and `connectionString`, and rejects name collisions with other engines.
 
 For PostgreSQL and MySQL the API accepts only the following ADO.NET options. Use one TCP host, an explicit username and a nonempty password. Connection timeouts are 1–120 seconds. TLS defaults to `VerifyFull`. Other supported TLS values are `Require` (encrypted without verification) and `Disable` (unencrypted), also spelled `Required` and `Disabled` for MySQL.
 
@@ -117,7 +117,7 @@ parallel, with the same permissions and execution rules as the single-target
 endpoint. SELECT results have no row cap. A failure on one connection does not
 discard results from the others.
 
-Mixed-engine runs are rejected before execution. Compare mode and parameter definitions or values require SQL Server. PostgreSQL and MySQL return one batch outcome per target. SQL Server supports multiple GO batches and additional diagnostic details.
+Mixed-engine runs are rejected before execution. Typed values and identifier parameters are supported for all three engines. Native Compare accepts a guarded single SELECT and returns at most 1,000 rows per result set. PostgreSQL and MySQL return one batch outcome per target. SQL Server supports multiple GO batches and additional diagnostic details.
 
 Both query endpoints include `batches` in each query result, with `batchNumber`, `startLine`,
 `endLine`, `succeeded`, `elapsedMilliseconds`, and optional `recordsAffected`,
@@ -187,11 +187,10 @@ single guarded SELECT. Comparison presets use the current user's
 ## Read-only database explorer
 
 The explorer is a deterministic, application-hosted interface over the
-registered SQL Server targets. It does not require, call, or ship an LLM.
+registered database targets. It does not require, call, or ship an LLM.
 Every endpoint has the normal API authentication policy and obtains the target
 connection string only from the encrypted target store.
-To explore a database dump, first restore/import that dump into an isolated SQL
-Server database and register that database as a target; the explorer never
+To explore a database dump, first restore/import that dump into an isolated database and register that database as a target; the explorer never
 executes dump files or opens a connection string supplied by a caller.
 
 ### `GET /api/explorer/targets/{targetId}/catalog`

@@ -1,7 +1,7 @@
 # SQL Deploy — Documentation
 
 SQL Deploy is a small internal tool for pushing versioned `.sql` migrations to
-one or many SQL Server targets, with dry-run modes, live logs, and automatic
+one or many same-engine SQL Server, PostgreSQL or MySQL targets, with dry-run modes, live logs, and automatic
 compensating rollback if a multi-target `Apply` partially fails.
 
 This folder collects topic-based docs that go deeper than the root
@@ -9,6 +9,7 @@ This folder collects topic-based docs that go deeper than the root
 
 | Doc | Covers |
 |---|---|
+| [multi-engine.md](multi-engine.md) | Engine compatibility, native dialect limits, and testing |
 | [backup-retention.md](backup-retention.md) | Encrypted application backups, key recovery rehearsal, offline restore holds, reviewed retention and external backup receipts |
 | [operations.md](operations.md) | Scoped operational timings, worker queues and payload-free .NET metrics |
 | [impact.md](impact.md) | Scoped dependency graphs, size hints and private blocking/duration evidence |
