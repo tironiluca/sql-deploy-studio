@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: database-integration-\${{ github.ref }}
+  group: database-integration-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
