@@ -129,6 +129,14 @@ public sealed class NativeSchemaTests
             await db.ExecuteAsync($"DROP TABLE {name}");
             await db.ExecuteAsync(ddl);
             Assert.Equal(ddl, await NativeCatalog.DefinitionAsync("postgresql",db,"public",name,"table",default));
+            await db.ExecuteAsync($"CREATE VIEW sequence_view (identifier) WITH (security_invoker=true, security_barrier=true) AS SELECT id FROM {name}");
+            var view = await NativeCatalog.DefinitionAsync("postgresql", db, "public", "sequence_view", "view", default);
+            Assert.Contains("(identifier) WITH (", view);
+            Assert.Contains("security_invoker=true", view);
+            Assert.Contains("security_barrier=true", view);
+            await db.ExecuteAsync("DROP VIEW sequence_view");
+            await db.ExecuteAsync(view);
+            Assert.Equal(view, await NativeCatalog.DefinitionAsync("postgresql", db, "public", "sequence_view", "view", default));
         });
     }
 

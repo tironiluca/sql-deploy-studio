@@ -208,11 +208,18 @@ internal static class NativeCatalog
         if (type == "table") return await PostgresTableAsync(db,schema,name,qualified,ct);
         if (type == "view")
         {
-            var view = await db.QuerySingleAsync<string>(Query("""
-                SELECT pg_get_viewdef(c.oid,false) FROM pg_catalog.pg_class c
-                JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname=@schema AND c.relname=@name AND c.relkind='v'
+            var view = await db.QuerySingleAsync<(string Sql,string Columns,string? Options)>(Query("""
+                SELECT pg_get_viewdef(c.oid,false),
+                    (SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum)
+                     FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),
+                    array_to_string(c.reloptions, ', ')
+                FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
+                WHERE n.nspname=@schema AND c.relname=@name AND c.relkind='v'
                 """,ct,new {schema,name}));
-            return $"CREATE OR REPLACE VIEW {qualified} AS\n{view.TrimEnd().TrimEnd(';')};";
+            // Explicit columns preserve aliases and reloptions retain security_invoker,
+            // security_barrier and check_option rather than accidentally widening access.
+            var options = string.IsNullOrEmpty(view.Options) ? "" : $" WITH ({view.Options})";
+            return $"CREATE OR REPLACE VIEW {qualified} ({view.Columns}){options} AS\n{view.Sql.TrimEnd().TrimEnd(';')};";
         }
         var rowsPg = await db.QueryAsync<string>(Query("""
             SELECT pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc p
@@ -267,9 +274,9 @@ internal static class NativeCatalog
     private static async Task<string> PostgresTableAsync(DbConnection db,string schema,string name,string qualified,CancellationToken ct)
     {
         var args = new {schema,name};
-        var table = await db.QuerySingleAsync<(long Id,bool Complex)>(Query("""
+        var table = await db.QuerySingleAsync<(long Id,bool Complex,bool Unlogged)>(Query("""
             SELECT c.oid::bigint,c.relkind<>'r' OR c.relispartition OR c.relhassubclass OR c.relrowsecurity
-                OR EXISTS (SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhrelid=c.oid)
+                OR EXISTS (SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhrelid=c.oid), c.relpersistence='u'
             FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
             WHERE n.nspname=@schema AND c.relname=@name AND has_table_privilege(c.oid,'SELECT')
             """,ct,args));
@@ -321,7 +328,7 @@ internal static class NativeCatalog
             ORDER BY 1
             """,ct,rel));
         return string.Join("\n", serials.Select(s => s.Create)
-            .Append($"CREATE TABLE {qualified} (\n  {string.Join(",\n  ",parts)}\n);")
+            .Append($"CREATE {(table.Unlogged ? "UNLOGGED " : "")}TABLE {qualified} (\n  {string.Join(",\n  ",parts)}\n);")
             .Concat(serials.Select(s => s.Attach)).Concat(indexes));
     }
 }
