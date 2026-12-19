@@ -329,9 +329,12 @@ export async function resumeDeployment(id:string){
 // Advisory static checks over a migration script (never blocks a deployment).
 export type MigrationFinding = { severity:'High'|'Warning'|'Info', code:string, message:string, line?:number }
 export type MigrationLint = { version:string, file:string, worst?:'High'|'Warning'|'Info'|null, findings:MigrationFinding[] }
-export async function lintMigrations(versions?:string[]): Promise<MigrationLint[]> {
-  const query = versions?.length ? '?' + versions.map(v => 'versions=' + encodeURIComponent(v)).join('&') : ''
-  return apiFetch('/api/migrations/lint' + query)
+export async function lintMigrations(versions?:string[], engine?:DatabaseEngine): Promise<MigrationLint[]> {
+  const query = new URLSearchParams()
+  versions?.forEach(version => query.append('versions', version))
+  if (engine && engine !== 'sqlserver') query.set('engine', engine)
+  const suffix = query.toString()
+  return apiFetch('/api/migrations/lint' + (suffix ? '?' + suffix : ''))
 }
 // Saves migration text as a new file. Refuses to overwrite a file or reuse a version (409).
 export async function saveMigration(fileName:string, content:string, overwrite = false, metadata?:MigrationMetadata): Promise<{file:string, version:string}> {

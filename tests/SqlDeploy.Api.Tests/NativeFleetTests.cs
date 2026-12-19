@@ -56,6 +56,19 @@ public sealed class NativeFleetTests
         Assert.Equal(deployable, result.Deployable);
     }
 
+    [Fact]
+    public void NativeLintReportsTransactionPolicyAndItsLimitedScope()
+    {
+        var migration = Build(new("Expand", "0001", "public", "accounts", "new_id", "int", Engine:"postgresql"));
+        var findings = MigrationLinter.Analyze(migration, "mysql");
+        Assert.Contains(findings, f => f.Code == "NATIVE_TRANSACTION_POLICY");
+        Assert.Single(findings.Where(f => f.Code == "NATIVE_CHECK_SCOPE"));
+        Assert.DoesNotContain(findings, f => f.Code == "DROP_COLUMN");
+        Assert.DoesNotContain(MigrationLinter.Analyze(migration, "postgresql"), f => f.Code == "NATIVE_TRANSACTION_POLICY");
+        var forwardOnly = migration with { DownSql = "" };
+        Assert.Contains(MigrationLinter.Analyze(forwardOnly, "postgresql"), f => f.Code == "NO_DOWN");
+    }
+
     [Theory]
     [InlineData("postgresql", "SQLDEPLOY_TEST_POSTGRES_CONNECTION")]
     [InlineData("mysql", "SQLDEPLOY_TEST_MYSQL_CONNECTION")]

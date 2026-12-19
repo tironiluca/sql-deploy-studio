@@ -12,7 +12,7 @@ so it is restricted to connections you have tagged as disposable.
 
 ## Migration status
 
-`POST /api/fleet/status` reads `dbo.__schema_migrations` on every connection (or the ones
+`POST /api/fleet/status` reads `dbo.__schema_migrations` (SQL Server), `public.__schema_migrations` (PostgreSQL), or `__schema_migrations` in the selected MySQL database on every connection (or the ones
 named by `targetIds` / `tags`), in parallel and capped by `Deployment:MaxConcurrentTargets`,
 and compares it with the migration files in the migrations folder.
 
@@ -26,7 +26,7 @@ and compares it with the migration files in the migrations folder.
 Notes:
 
 - It never creates the history table. A connection that has never been deployed to simply has
-  everything Pending and is labelled "Never deployed to".
+  everything Pending and is labelled "Never deployed to". The migration library has no dialect metadata: the matrix compares all workspace files, not just files applicable to a particular engine. Keep engine-specific migrations in separate workspaces or deliberately select only matching native scripts in a run.
 - Orphaned scripts are hidden from the matrix, summary, and attention filter by default.
   **Show orphaned scripts** includes them again. Their database history stays intact.
   Missing historical files do not block Apply or dry runs; rollback still requires them.
@@ -48,7 +48,7 @@ both Query and Deploy permission and a write-capable credential for that connect
 Review the preview, select the exact versions to remove, acknowledge that restored
 scripts could run again, then choose **Confirm delete history**. Cancel closes the
 preview without deleting anything. This removes only the selected rows from
-`dbo.__schema_migrations`; it does not execute Down SQL, change application tables
+the engine’s `__schema_migrations` table; it does not execute Down SQL, change application tables
 or data, or remove deployment logs and step receipts. Cleanup affects one connection
 at a time, and Fleet refreshes after success.
 
@@ -64,7 +64,7 @@ requested connection and versions before the target write.
 Capture a snapshot of the schema you consider the standard on the **Schema Snapshots** page,
 then pick it as the baseline. `POST /api/fleet/drift` captures each connection's live schema
 (only the object types the snapshot holds) and compares it with the snapshot using the same
-engine as Schema Compare, including the constraint names you chose to ignore there.
+engine as Schema Compare. Compare connections of the baseline snapshot’s engine. SQL Server uses your ignored constraint-name settings; PostgreSQL and MySQL compare exact visible catalog definitions.
 
 For each connection you get counts and the object list:
 
@@ -79,19 +79,16 @@ Schema Compare with the snapshot as the source.
 
 ## Verify a migration round trip
 
-Best practice is to always write a working Down script, and an untested one fails when you
-need it most. **Verify migration** proves it, on a scratch database:
+Test your Down scripts before relying on them. **Verify migration** runs a schema round trip on a scratch database of the intended engine:
 
 1. The migrations are applied (Up) on the scratch connection, and the schema is read before
    and after.
 2. Their Down scripts are run, newest first.
-3. The schema after Down must equal the schema before Up (whitespace and comments ignored; the
-   history table excluded). Anything left behind, missing, or still changed is listed.
+3. The captured schema after Down must equal the captured schema before Up (SQL Server ignores whitespace and comments; native engines compare exact definitions). Migration bookkeeping is excluded. Anything in captured scope left behind, missing, or still changed is listed.
 
 The result is a step-by-step report plus the execution log. The scratch database is left as
 it started when Down is correct, so the check can be repeated. If Down is wrong, it keeps the
-difference that the report lists. If Up fails part-way, whatever was recorded as applied is
-rolled back as a clean-up step.
+difference that the report lists. If Up fails part-way, confirmed applied migrations are rolled back when it is safe to do so. If the outcome is uncertain, especially after MySQL external statements, inspect and reconcile the target receipts before retrying.
 
 **Safety rules**
 

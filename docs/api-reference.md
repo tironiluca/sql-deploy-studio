@@ -782,17 +782,16 @@ Down block requires review. Recover any rows removed by Up separately. Save the 
 ## Migrations
 
 ### `GET /api/migrations/lint`
-Advisory static checks over the migration files, optionally limited with repeated
-`?versions=` parameters: `[{ "version", "file", "worst", "findings": [{ "severity", "code", "message", "line" }] }]`.
+Advisory static checks over the migration files. Pass the optional `engine` (defaults to `sqlserver`) and repeated `versions` query parameters: `[{ "version", "file", "worst", "findings": [{ "severity", "code", "message", "line" }] }]`.
 `severity` is `High` (data loss or effects beyond the database), `Warning` or `Info`; `worst`
 is the highest present or `null`. `line` is 1-based within the Up or Down script, not the
 file; findings from the Down script start with `(Down script)`. See
 [migrations.md](migrations.md#static-checks). The same findings are included, per script, in
-the approval preview. They never block a request.
+the approval preview. They never block a request. Native checks report transaction-policy violations, missing rollback and external mode; they do not parse native SQL or guarantee safety. Frozen release findings remain the SQL Server advisory artifact; approval checks native SQL for a native deployment.
 
 ### `POST /api/migrations/adapt`
 Rewrites script text that manages its own transactions (or switches database) so it
-passes the migration transaction policy: `{ "content": "...", "fileName": "0003_x.sql" }`
+passes the migration transaction policy: `{ "content": "...", "fileName": "0003_x.sql", "engine": "sqlserver" }`. PostgreSQL and MySQL perform a transaction-policy check without rewriting the text.
 (`fileName` is optional and only names the migration in messages). Nothing is saved.
 Returns `{ "sql", "mode", "deployable", "changed", "changes": [...], "warnings": [...] }`:
 an outer `BEGIN TRAN`/`COMMIT` pair is commented out and the script stays `Atomic`; other
