@@ -89,11 +89,11 @@ public sealed class SchemaPollingController : ControllerBase
         (string Url, string Token, Guid? ProfileId) repository;
         try { repository = await ResolveRepository(dto.RepositoryUrl, dto.PersonalAccessToken, dto.CredentialSourceTaskId, dto.RepositoryCredentialId); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
-        var targetExists = await _db.Targets.AnyAsync(t => t.Id == dto.TargetId);
-        if (!targetExists) return BadRequest(new { message = "Choose an available registered target." });
+        var target = await _db.Targets.SingleOrDefaultAsync(t => t.Id == dto.TargetId);
+        if (target is null) return BadRequest(new { message = "Choose an available registered target." });
         var now = DateTime.UtcNow;
         SchemaPollingOptions options;
-        try { options = (dto.Options ?? new()).Validate(); }
+        try { options = OptionsFor(target.Engine, (dto.Options ?? new()).Validate()); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
         var task = new SchemaPollingTask {
             ActorUserId = _db.ActorUserId,
@@ -109,7 +109,7 @@ public sealed class SchemaPollingController : ControllerBase
                 _db.RepositoryCredentials.Add(credential); credentialId = credential.Id;
             }
             task.RepositoryCredentialId = credentialId; task.EncryptedToken = "";
-            try { task.ProfileBindingsJson = System.Text.Json.JsonSerializer.Serialize(await _db.BindProfilesAsync([dto.TargetId], false, dto.ProfileId.HasValue ? new Dictionary<Guid, Guid>{{dto.TargetId,dto.ProfileId.Value}} : null)); }
+            try { task.ProfileBindingsJson = System.Text.Json.JsonSerializer.Serialize(await _db.BindProfilesAsync([dto.TargetId], false, dto.ProfileId.HasValue ? new Dictionary<Guid, Guid>{{dto.TargetId,dto.ProfileId.Value}} : null, allowNative:true)); }
             catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
         }
         _db.SchemaPollingTasks.Add(task); await _db.SaveChangesAsync();
@@ -135,7 +135,11 @@ public sealed class SchemaPollingController : ControllerBase
         try { repositoryUrl = GitRepositoryValidation.NormalizeHttpsUrl(dto.RepositoryUrl.Trim()); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
         SchemaPollingOptions options;
-        try { options = dto.Options?.Validate() ?? SchemaPollingOptions.Read(task.OptionsJson); }
+        try {
+            var target = await _db.Targets.SingleOrDefaultAsync(t => t.Id == task.TargetId);
+            if (target is null) return NotFound();
+            options = OptionsFor(target.Engine, dto.Options?.Validate() ?? SchemaPollingOptions.Read(task.OptionsJson));
+        }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
         task.OptionsJson = System.Text.Json.JsonSerializer.Serialize(options);
         task.PollIntervalMinutes = dto.PollIntervalMinutes; task.RepositoryUrl = repositoryUrl; task.Branch = dto.Branch.Trim(); task.Alias = dto.Alias!.Trim(); task.Enabled = dto.Enabled; task.UpdatedAtUtc = DateTime.UtcNow;
@@ -143,7 +147,7 @@ public sealed class SchemaPollingController : ControllerBase
             if (!string.IsNullOrWhiteSpace(dto.PersonalAccessToken)) task.EncryptedToken = _crypto.Encrypt(dto.PersonalAccessToken);
         } else {
             task.ActorUserId = _db.ActorUserId;
-            try { task.ProfileBindingsJson = System.Text.Json.JsonSerializer.Serialize(await _db.BindProfilesAsync([task.TargetId], false, dto.ProfileId.HasValue ? new Dictionary<Guid, Guid>{{task.TargetId,dto.ProfileId.Value}} : null)); }
+            try { task.ProfileBindingsJson = System.Text.Json.JsonSerializer.Serialize(await _db.BindProfilesAsync([task.TargetId], false, dto.ProfileId.HasValue ? new Dictionary<Guid, Guid>{{task.TargetId,dto.ProfileId.Value}} : null, allowNative:true)); }
             catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
             if (!string.IsNullOrWhiteSpace(dto.PersonalAccessToken)) {
                 var credential = new RepositoryCredential { OwnerUserId = _db.ActorUserId, RepositoryUrl = repositoryUrl,
@@ -179,7 +183,9 @@ public sealed class SchemaPollingController : ControllerBase
                         Comparison = dto.Comparison ?? current.Comparison,
                         IgnoreDefaultConstraintNames = dto.IgnoreDefaultConstraintNames ?? current.IgnoreDefaultConstraintNames
                     }).Validate();
-                    options[task.Id] = System.Text.Json.JsonSerializer.Serialize(updated);
+                    var target = await _db.Targets.SingleOrDefaultAsync(t => t.Id == task.TargetId);
+                    if (target is null) return NotFound();
+                    options[task.Id] = System.Text.Json.JsonSerializer.Serialize(OptionsFor(target.Engine, updated));
                 }
             }
             catch (InvalidOperationException ex) { return BadRequest(new { message = ErrorRedactor.Sanitize(ex.Message) }); }
@@ -299,6 +305,9 @@ public sealed class SchemaPollingController : ControllerBase
             throw new InvalidOperationException("The saved PAT can only be reused with its saved repository URL. Enter a PAT for a different repository.");
         return (url, await _db.RepositoryTokenAsync(source, _crypto), source.RepositoryCredentialId);
     }
+
+    private static SchemaPollingOptions OptionsFor(string engine, SchemaPollingOptions options) => engine == DatabaseEngines.SqlServer
+        ? options : options with { ObjectTypes = NativeSchema.Types(engine, options.ObjectTypes) };
 
     private static SchemaPollingTaskView ToView(SchemaPollingTask t) => new(t.Id, t.TargetId, t.PollIntervalMinutes, t.RepositoryUrl, t.Branch, t.CreatedBy, t.Enabled, t.NextDueAtUtc, t.CreatedAtUtc, t.UpdatedAtUtc, t.Alias, SchemaPollingOptions.Read(t.OptionsJson));
     private static bool ValidAlias(string? alias) => alias is not null && System.Text.RegularExpressions.Regex.IsMatch(alias.Trim(), @"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$");

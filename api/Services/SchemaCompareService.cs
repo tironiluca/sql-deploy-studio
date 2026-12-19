@@ -55,6 +55,7 @@ public sealed partial class SchemaCompareService
     // targets are - see SchemaCompareController.ResolveAsync.
     public static IReadOnlyList<SchemaObjectView> Compare(IReadOnlyDictionary<string, SchemaSnapshotObject> source, IReadOnlyDictionary<string, SchemaSnapshotObject> destination, SchemaCompareOptions? suppliedOptions, ConstraintNameOverrides? nameOverrides = null)
     {
+        if (NativeSchemaScripts.IsNative(source, destination)) return NativeSchemaScripts.Compare(source, destination);
         var options = suppliedOptions ?? Defaults();
         var maskedSource = ApplyConstraintNameOverrides(source, nameOverrides); var maskedDestination = ApplyConstraintNameOverrides(destination, nameOverrides);
         return source.Keys.Union(destination.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(key => key, StringComparer.OrdinalIgnoreCase).Select(key =>
@@ -297,6 +298,7 @@ public sealed partial class SchemaCompareService
     // Blocked and warning issues are also written into the script as comments.
     public static UpdateScriptResult BuildUpdateScriptWithIssues(IReadOnlyDictionary<string, SchemaSnapshotObject> source, IReadOnlyDictionary<string, SchemaSnapshotObject> destination, IEnumerable<string>? objectKeys, bool includeDrops, SchemaCompareOptions? suppliedOptions, ConstraintNameOverrides? nameOverrides = null)
     {
+        if (NativeSchemaScripts.IsNative(source, destination)) return NativeSchemaScripts.Build(source, destination, objectKeys, includeDrops, suppliedOptions?.BlockOnPossibleDataLoss == true);
         var options = suppliedOptions ?? Defaults();
         var maskedSource = ApplyConstraintNameOverrides(source, nameOverrides); var maskedDestination = ApplyConstraintNameOverrides(destination, nameOverrides);
         var selected = objectKeys?.ToHashSet(StringComparer.OrdinalIgnoreCase);

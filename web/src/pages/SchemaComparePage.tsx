@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import * as api from '../api'
 import { useSqlPreferences } from '../sql/preferences'
-import { schemaObjectTypes as objectTypes } from '../schemaObjectTypes'
+import { engineNames } from '../connections'
+import { schemaTypesFor, schemaObjectTypes as objectTypes } from '../schemaObjectTypes'
 import OperationLoader from '../components/OperationLoader'
 import MigrationDraftEditor from '../components/MigrationDraftEditor'
 import ColumnOrderPanel from '../components/schemaCompare/ColumnOrderPanel'
@@ -72,7 +73,13 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
   const [gridHeight, setGridHeight] = useState(() => clampHeight(0.34, 200, 380))
   const [dockHeight, setDockHeight] = useState(() => clampHeight(0.22, 160, 260))
   const { preferences, setPreferences } = useSqlPreferences()
-  const types = preferences.schemaCompare.includedObjectTypes
+  function endpointEngine(value: string) {
+    const { targetId, snapshotId } = parseEndpoint(value)
+    return (targetId ? targets.find(t => t.id === targetId) : snapshots.find(s => s.id === snapshotId))?.engine ?? 'sqlserver'
+  }
+  const engine = endpointEngine(sourceValue || destinationValue)
+  const mismatch = !!sourceValue && !!destinationValue && engine !== endpointEngine(destinationValue)
+  const types = schemaTypesFor(engine).map(([type]) => type).filter(type => preferences.schemaCompare.includedObjectTypes.includes(type))
   const options = preferences.schemaCompare.options
 
   function setOptions(update: (current: api.SchemaCompareOptions) => api.SchemaCompareOptions) {
@@ -97,7 +104,7 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
   useEffect(() => {
     if (!isActive) return
     let live = true
-    api.listSqlServerTargets().then(items => {
+    api.listTargets().then(items => {
       if (!live) return
       const first = !defaultsApplied.current
       defaultsApplied.current = true
@@ -149,7 +156,7 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
         ? 'Exporting the comparison. Both databases are read again.'
         : ''
   const isWorking = loading || building || exporting || nameBusy || adjustmentBusy || draftBusy
-  const canCompare = !isWorking && types.length > 0 && !!sourceValue && !!destinationValue && sourceValue !== destinationValue
+  const canCompare = !mismatch && !isWorking && types.length > 0 && !!sourceValue && !!destinationValue && sourceValue !== destinationValue
   const scriptSelection = selectedKeys.length
 
   const dockTabs: { id: DockTab, label: string, icon: IconName, badge?: number }[] = [
@@ -299,8 +306,8 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
   const noDifferences = !visibleObjects.length && !changeCount && !search.trim()
   const endpointOptions = <>
     <option value="">Choose…</option>
-    <optgroup label="Connections">{targets.map(target => <option key={target.id} value={`target:${target.id}`}>{target.name}</option>)}</optgroup>
-    {snapshots.length > 0 && <optgroup label="Snapshots">{snapshots.map(s => <option key={s.id} value={`snapshot:${s.id}`}>{s.sourceTargetName} · {s.environment}{s.description ? ` — ${s.description}` : ''} ({new Date(s.createdAt).toLocaleDateString()})</option>)}</optgroup>}
+    <optgroup label="Connections">{targets.map(target => <option key={target.id} value={`target:${target.id}`}>{target.name}{target.engine && target.engine !== 'sqlserver' && ' · ' + engineNames[target.engine]}</option>)}</optgroup>
+    {snapshots.length > 0 && <optgroup label="Snapshots">{snapshots.map(s => <option key={s.id} value={`snapshot:${s.id}`}>{s.sourceTargetName}{s.engine && s.engine !== 'sqlserver' && ' · ' + engineNames[s.engine]} · {s.environment}{s.description ? ` — ${s.description}` : ''} ({new Date(s.createdAt).toLocaleDateString()})</option>)}</optgroup>}
   </>
 
   return <div className="schema-studio" style={{ '--schema-grid-h': `${gridHeight}px`, '--schema-dock-h': `${dockHeight}px` } as CSSProperties}>
@@ -328,7 +335,7 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
           <input type="checkbox" checked={includeDrops} onChange={event => { setIncludeDrops(event.target.checked); if (!event.target.checked) setSelectedKeys(current => current.filter(key => allObjects.find(item => item.key === key)?.status !== 'DestinationOnly')) }} /> Include destructive drops
         </label>
       </div>
-      {optionsOpen && <OptionsPanel isActive={isActive} types={types} setIncludedObjectTypes={setIncludedObjectTypes} options={options} setOptions={setOptions} nameOverrides={nameOverrides} busy={isWorking}
+      {optionsOpen && <OptionsPanel key={engine} engine={engine} isActive={isActive} types={types} setIncludedObjectTypes={setIncludedObjectTypes} options={options} setOptions={setOptions} nameOverrides={nameOverrides} busy={isWorking}
         onRemoveOverride={id => void removeNameOverride(id)} onClose={() => setOptionsOpen(false)} />}
     </div>
 
@@ -340,6 +347,8 @@ export default function SchemaComparePage({ isActive = true, preselect, onOpenDe
 
     <div className="schema-messages">
       {operationMessage && <OperationLoader message={operationMessage} compact />}
+      {mismatch && <p className="error-message">Choose connections or snapshots from the same database engine.</p>}
+      {!mismatch && engine !== 'sqlserver' && <p className="hint">{engineNames[engine]} compares exact definitions. Review dependencies before applying scripts. Complex changes need a manual migration.</p>}
       {!types.length && <p className="error-message">Include at least one object type to compare.</p>}
       {sourceValue === destinationValue && sourceValue && <p className="error-message">Source and destination must be different connections or snapshots.</p>}
       {error && <p className="error-message">{error}</p>}

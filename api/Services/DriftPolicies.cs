@@ -12,6 +12,8 @@ public sealed class DriftCapture
     private readonly Func<string,string[],CancellationToken,Task<DriftSchemaCapture>> capture;
     public DriftCapture(){capture=async(connectionString,types,ct)=>{await using var connection=new Microsoft.Data.SqlClient.SqlConnection(connectionString);await connection.OpenAsync(ct);if(await connection.ExecuteScalarAsync<int?>(new CommandDefinition("SELECT HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION')",commandTimeout:30,cancellationToken:ct))!=1)throw new UnauthorizedAccessException("Drift capture requires database metadata visibility.");var identity=await TargetMigrationJournal.IdentityAsync(connection,ct);return new(identity,await SchemaCompareService.CaptureSchemaAsync(connection,types,ct));};}
     internal DriftCapture(Func<string,string[],CancellationToken,Task<IReadOnlyDictionary<string,SchemaSnapshotObject>>> capture){this.capture=async(c,t,ct)=>new(new("fixture","database"),await capture(c,t,ct));}
+    public Task<DriftSchemaCapture> ReadAsync(string engine, string connection, string[] types, CancellationToken ct) =>
+        engine == DatabaseEngines.SqlServer ? capture(connection, types, ct) : NativeSchema.CaptureDatabaseAsync(engine, connection, types, ct);
     public Task<DriftSchemaCapture> ReadAsync(string connection,string[] types,CancellationToken ct)=>capture(connection,types,ct);
 }
 public static class DriftPolicies
@@ -27,7 +29,13 @@ public static class DriftPolicies
             || definition.ObjectKeys is {Length:>500} || (definition.ObjectKeys ?? []).Any(key=>key is null || key.Split('|',3) is not {Length:3} parts || !definition.ObjectTypes.Contains(parts[0]) || parts[1].Length>128 || parts[2].Length is 0 or >128)
             || JsonSerializer.Serialize(definition).Length>100_000)throw new InvalidOperationException("Declare a bounded policy with explicit target IDs, supported baseline object types and optional Type|Schema|Name keys.");
     }
-    public static IReadOnlyDictionary<string,SchemaSnapshotObject> Scope(IEnumerable<SchemaSnapshotObject> objects,DriftDefinition definition)=>objects.Where(o=>definition.ObjectTypes.Contains(o.Type) && !MigrationVerifyService.IsHistoryTable(o.Key) && (definition.ObjectKeys is not {Length:>0} || definition.ObjectKeys.Contains(o.Key,StringComparer.OrdinalIgnoreCase))).ToDictionary(o=>o.Key,StringComparer.OrdinalIgnoreCase);
+    public static IReadOnlyDictionary<string,SchemaSnapshotObject> Scope(IEnumerable<SchemaSnapshotObject> objects,DriftDefinition definition)
+    {
+        var items = objects.ToArray();
+        var comparer = items.FirstOrDefault()?.Engine is null or DatabaseEngines.SqlServer ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        return items.Where(o => definition.ObjectTypes.Contains(o.Type) && !MigrationVerifyService.IsHistoryTable(o.Key)
+            && (definition.ObjectKeys is not { Length: > 0 } || definition.ObjectKeys.Contains(o.Key, comparer))).ToDictionary(o => o.Key, comparer);
+    }
     public static string Serialize(IReadOnlyDictionary<string,SchemaSnapshotObject> objects) {
         if(objects.Values.Any(o=>string.IsNullOrWhiteSpace(o.CreateScript)))throw new InvalidOperationException("A declared schema definition is unavailable; capture cannot establish drift state.");
         var json=JsonSerializer.Serialize(objects.Values.OrderBy(o=>o.Key,StringComparer.Ordinal));if(objects.Count>2000 || json.Length>10_000_000)throw new InvalidOperationException("Drift capture exceeds 2000 objects or 10 MB. Narrow its policy scope.");return json;

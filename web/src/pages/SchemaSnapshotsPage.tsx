@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from '../api'
-import { schemaObjectTypes } from '../schemaObjectTypes'
+import { engineNames } from '../connections'
+import { schemaTypesFor, schemaObjectTypes } from '../schemaObjectTypes'
 import OperationLoader from '../components/OperationLoader'
 import { errorMessage } from '../errors'
 
@@ -14,18 +15,20 @@ export default function SchemaSnapshotsPage({ onCompare }: { onCompare: (snapsho
   const [capturing, setCapturing] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { api.listSqlServerTargets().then(items => { setTargets(items); setTargetId(items[0]?.id || '') }) }, [])
+  useEffect(() => { api.listTargets().then(items => { setTargets(items); setTargetId(items[0]?.id || '') }) }, [])
   useEffect(() => { refresh() }, [])
 
   function refresh() { api.listSchemaSnapshots().then(setSnapshots).catch(exception => setError(errorMessage(exception, 'Could not load schema snapshots.'))) }
 
+  const available = schemaTypesFor(targets.find(t => t.id === targetId)?.engine)
+  const selectedTypes = available.map(([value]) => value).filter(value => types.includes(value))
   const knownEnvironments = useMemo(() => Array.from(new Set(snapshots.map(s => s.environment))).sort(), [snapshots])
 
   async function capture() {
     if (!targetId || !environment.trim()) return
     setCapturing(true); setError('')
     try {
-      await api.createSchemaSnapshot({ targetId, environment: environment.trim(), description: description.trim() || undefined, objectTypes: types })
+      await api.createSchemaSnapshot({ targetId, environment: environment.trim(), description: description.trim() || undefined, objectTypes: selectedTypes })
       setDescription('')
       refresh()
     } catch (exception) { setError(errorMessage(exception, 'Could not capture schema snapshot.')) }
@@ -46,7 +49,7 @@ export default function SchemaSnapshotsPage({ onCompare }: { onCompare: (snapsho
       <div className="schema-snapshot-form">
         <label>Connection <select className="select" value={targetId} onChange={event => setTargetId(event.target.value)}>
           <option value="">Choose a connection…</option>
-          {targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}
+          {targets.map(target => <option key={target.id} value={target.id}>{target.name}{target.engine && target.engine !== 'sqlserver' && ' · ' + engineNames[target.engine]}</option>)}
         </select></label>
         <label>Environment
           <input className="input" list="schema-snapshot-environments" value={environment} onChange={event => setEnvironment(event.target.value)} placeholder="e.g. Prod, QA" />
@@ -55,10 +58,10 @@ export default function SchemaSnapshotsPage({ onCompare }: { onCompare: (snapsho
         <label>Description <input className="input" value={description} onChange={event => setDescription(event.target.value)} placeholder="Optional notes (e.g. before release 4.2)" /></label>
       </div>
       <div className="schema-option-list">
-        <label className="schema-toggle"><input type="checkbox" checked={types.length === schemaObjectTypes.length} onChange={event => setTypes(event.target.checked ? schemaObjectTypes.map(([value]) => value) : [])} /> All object types</label>
-        {schemaObjectTypes.map(([value, text]) => <label className="schema-toggle" key={value}><input type="checkbox" checked={types.includes(value)} onChange={event => setTypes(current => event.target.checked ? [...current, value] : current.filter(item => item !== value))} /> {text}</label>)}
+        <label className="schema-toggle"><input type="checkbox" checked={selectedTypes.length === available.length} onChange={event => setTypes(event.target.checked ? schemaObjectTypes.map(([value]) => value) : [])} /> All object types</label>
+        {available.map(([value, text]) => <label className="schema-toggle" key={value}><input type="checkbox" checked={types.includes(value)} onChange={event => setTypes(current => event.target.checked ? [...current, value] : current.filter(item => item !== value))} /> {text}</label>)}
       </div>
-      <button className="btn" onClick={capture} disabled={capturing || !targetId || !environment.trim() || !types.length}>{capturing ? 'Capturing…' : 'Capture snapshot'}</button>
+      <button className="btn" onClick={capture} disabled={capturing || !targetId || !environment.trim() || !selectedTypes.length}>{capturing ? 'Capturing…' : 'Capture snapshot'}</button>
       {capturing && <OperationLoader message="Capturing schema snapshot. This can take a while for large databases." />}
       {error && <p className="error-message">{error}</p>}
     </section>
@@ -68,7 +71,7 @@ export default function SchemaSnapshotsPage({ onCompare }: { onCompare: (snapsho
       {!snapshots.length ? <p className="hint">No snapshots captured yet.</p> : <table className="table">
         <thead><tr><th>Connection</th><th>Environment</th><th>Description</th><th>Objects</th><th>Captured by</th><th>Captured at</th><th></th></tr></thead>
         <tbody>{snapshots.map(s => <tr key={s.id}>
-          <td>{s.sourceTargetName}</td>
+          <td>{s.sourceTargetName}{s.engine && s.engine !== 'sqlserver' && ' · ' + engineNames[s.engine]}</td>
           <td>{s.environment}</td>
           <td>{s.description || <span className="hint">—</span>}</td>
           <td>{s.objectCount}</td>

@@ -40,7 +40,7 @@ public class SchemaSnapshotsController : ControllerBase
         var objects = JsonSerializer.Deserialize<List<SchemaSnapshotObject>>(snapshot.Content) ?? [];
         var summaries = objects.OrderBy(o => o.Key, StringComparer.OrdinalIgnoreCase)
             .Select(o => new SchemaSnapshotObjectSummary(o.Key, o.Schema, o.Name, o.Type)).ToArray();
-        return Ok(new SchemaSnapshotDetailView(snapshot.Id, snapshot.SourceTargetName, snapshot.Environment, snapshot.Description, snapshot.ObjectTypes, snapshot.CapturedBy, snapshot.CreatedAt, summaries));
+        return Ok(new SchemaSnapshotDetailView(snapshot.Id, snapshot.SourceTargetName, snapshot.Environment, snapshot.Description, snapshot.ObjectTypes, snapshot.CapturedBy, snapshot.CreatedAt, summaries, snapshot.Engine));
     }
 
     [HttpPost]
@@ -51,10 +51,13 @@ public class SchemaSnapshotsController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.Environment)) return BadRequest(new { message = "Environment is required." });
         try
         {
-            var objects = await SchemaCompareService.CaptureSchemaAsync(await _db.ConnectionAsync(target, _crypto), dto.ObjectTypes);
-            var types = dto.ObjectTypes is { Length: > 0 } ? dto.ObjectTypes : SchemaCompareService.SupportedObjectTypes;
+            var types = NativeSchema.Types(target.Engine, dto.ObjectTypes);
+            var ct = HttpContext?.RequestAborted ?? default;
+            var connection = await _db.EngineConnectionAsync(target, _crypto, ct: ct);
+            var objects = await NativeSchema.CaptureAsync(target.Engine, connection, types, ct);
             var snapshot = new SchemaSnapshot
             {
+                Engine = target.Engine,
                 SourceTargetId = target.Id,
                 SourceTargetName = target.Name,
                 SourceEnvironment=EnvironmentPolicies.EnvironmentKey(target.Environment),
@@ -69,6 +72,8 @@ public class SchemaSnapshotsController : ControllerBase
             await _db.SaveChangesAsync();
             return Ok(ToSummary(snapshot));
         }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not capture schema snapshot: {exception.Message}" }); }
     }
 
@@ -85,5 +90,5 @@ public class SchemaSnapshotsController : ControllerBase
     }
 
     private static SchemaSnapshotSummaryView ToSummary(SchemaSnapshot s) =>
-        new(s.Id, s.SourceTargetName, s.Environment, s.Description, s.ObjectTypes, s.ObjectCount, s.CapturedBy, s.CreatedAt);
+        new(s.Id, s.SourceTargetName, s.Environment, s.Description, s.ObjectTypes, s.ObjectCount, s.CapturedBy, s.CreatedAt, s.Engine);
 }

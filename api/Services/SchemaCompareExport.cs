@@ -13,7 +13,7 @@ public static class SchemaCompareExport
     public const string Format = "sql-deploy-schema-compare-export";
 
     // One side of the compare. Live is only read for a connection, never for a stored snapshot.
-    public sealed record Side(string Label, string Kind, IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, LiveCatalog? Live = null, string? LiveError = null);
+    public sealed record Side(string Label, string Kind, IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, LiveCatalog? Live = null, string? LiveError = null, string Engine = DatabaseEngines.SqlServer);
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
@@ -100,6 +100,7 @@ public static class SchemaCompareExport
     {
         ["label"] = side.Label,
         ["kind"] = side.Kind,
+        ["engine"] = side.Engine,
         ["objects"] = JsonSerializer.SerializeToNode(side.Objects.Values.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase).ToList())
     };
 }

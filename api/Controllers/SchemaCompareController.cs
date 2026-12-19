@@ -23,14 +23,17 @@ public class SchemaCompareController : ControllerBase
     public async Task<IActionResult> Compare([FromBody] SchemaCompareRequest request)
     {
         if (!DifferentEndpoints(request.Source, request.Destination)) return BadRequest(new { message = "Choose two different available connections or snapshots." });
-        var source = await ResolveAsync(request.Source, request.ObjectTypes);
-        var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
-        if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
         try
         {
+            var source = await ResolveAsync(request.Source, request.ObjectTypes);
+            var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
+            if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != destination.Value.Engine) return BadRequest(new { message = NativeSchema.DifferentEngines });
             var objects = SchemaCompareService.Compare(source.Value.Objects, destination.Value.Objects, request.Options, await LoadNameOverridesAsync());
             return Ok(new SchemaCompareView(source.Value.Label, destination.Value.Label, objects.ToArray()));
         }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Schema compare failed: {exception.Message}" }); }
     }
 
@@ -38,14 +41,17 @@ public class SchemaCompareController : ControllerBase
     public async Task<IActionResult> BuildScript([FromBody] BuildSchemaUpdateScriptRequest request)
     {
         if (!DifferentEndpoints(request.Source, request.Destination)) return BadRequest(new { message = "Choose two different available connections or snapshots." });
-        var source = await ResolveAsync(request.Source, request.ObjectTypes);
-        var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
-        if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
         try
         {
+            var source = await ResolveAsync(request.Source, request.ObjectTypes);
+            var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
+            if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != destination.Value.Engine) return BadRequest(new { message = NativeSchema.DifferentEngines });
             var built = SchemaCompareService.BuildUpdateScriptWithIssues(source.Value.Objects, destination.Value.Objects, request.ObjectKeys, request.IncludeDrops, request.Options, await LoadNameOverridesAsync());
             return Ok(new SchemaUpdateScriptView(built.Script, request.ObjectKeys?.Length ?? 0, built.Issues.ToArray()));
         }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not build update script: {exception.Message}" }); }
     }
 
@@ -56,15 +62,18 @@ public class SchemaCompareController : ControllerBase
     public async Task<IActionResult> BuildMigration([FromBody] BuildSchemaMigrationRequest request)
     {
         if (!DifferentEndpoints(request.Source, request.Destination)) return BadRequest(new { message = "Choose two different available connections or snapshots." });
-        var source = await ResolveAsync(request.Source, request.ObjectTypes);
-        var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
-        if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
         try
         {
+            var source = await ResolveAsync(request.Source, request.ObjectTypes);
+            var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
+            if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != destination.Value.Engine) return BadRequest(new { message = NativeSchema.DifferentEngines });
             return Ok(SchemaMigrationDraftBuilder.Build(source.Value.Objects, destination.Value.Objects, request.ObjectKeys, request.IncludeDrops, request.Options,
                 await LoadNameOverridesAsync(), source.Value.Label, destination.Value.Label, CurrentUser, DateTime.UtcNow, request.Version, request.Name));
         }
         catch (ArgumentException exception) { return BadRequest(new { message = exception.Message }); }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not build migration: {exception.Message}" }); }
     }
 
@@ -139,12 +148,15 @@ public class SchemaCompareController : ControllerBase
             var source = await ResolveAsync(request.Source, types);
             var destination = await ResolveAsync(request.Destination, types);
             if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != DatabaseEngines.SqlServer || destination.Value.Engine != DatabaseEngines.SqlServer) return BadRequest(new { message = "Constraint renaming requires SQL Server." });
             source.Value.Objects.TryGetValue(request.ObjectKey ?? string.Empty, out var sourceTable);
             destination.Value.Objects.TryGetValue(request.ObjectKey ?? string.Empty, out var destinationTable);
             var (sourceScript, destinationScript) = SchemaCompareService.BuildConstraintRenameScripts(sourceTable, destinationTable, request.Renames, source.Value.Label, destination.Value.Label);
             return Ok(new ConstraintRenameScriptView(source.Value.Label, destination.Value.Label, sourceScript, destinationScript));
         }
         catch (InvalidOperationException exception) { return BadRequest(new { message = exception.Message }); }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not build rename script: {exception.Message}" }); }
     }
 
@@ -164,11 +176,14 @@ public class SchemaCompareController : ControllerBase
             var source = await ResolveAsync(request.Source, ["Table"]);
             var destination = await ResolveAsync(request.Destination, ["Table"]);
             if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != DatabaseEngines.SqlServer || destination.Value.Engine != DatabaseEngines.SqlServer) return BadRequest(new { message = "Key and column order adjustments require SQL Server." });
             var view = reorder
                 ? SchemaCompareService.BuildColumnOrderScript(source.Value.Objects, destination.Value.Objects, request.ObjectKeys, request.TargetSide, source.Value.Label, destination.Value.Label)
                 : SchemaCompareService.BuildMatchingKeyRenameScript(source.Value.Objects, destination.Value.Objects, request.ObjectKeys, request.TargetSide, source.Value.Label, destination.Value.Label, request.Renames);
             return Ok(view);
         }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not build {(reorder ? "column reorder" : "key rename")} script: {exception.Message}" }); }
     }
 
@@ -185,15 +200,16 @@ public class SchemaCompareController : ControllerBase
     // stored SchemaSnapshot (its captured JSON deserialized back) into the
     // same shape, so SchemaCompareService's dict-based Compare/BuildUpdateScript
     // don't need to know which kind of endpoint they're looking at.
-    private async Task<(IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, string Label, string Kind, string? ConnectionString)?> ResolveAsync(SchemaEndpointRequest endpoint, IEnumerable<string>? objectTypes)
+    private async Task<(IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, string Label, string Kind, string Engine, string? ConnectionString)?> ResolveAsync(SchemaEndpointRequest endpoint, IEnumerable<string>? objectTypes)
     {
         if (endpoint.TargetId is { } targetId)
         {
             var target = await _db.Targets.FindAsync(targetId);
             if (target is null) return null;
-            var connectionString = await _db.ConnectionAsync(target, _crypto);
-            var objects = await SchemaCompareService.CaptureSchemaAsync(connectionString, objectTypes);
-            return (objects, target.Name, "connection", connectionString);
+            var ct = HttpContext?.RequestAborted ?? default;
+            var connectionString = await _db.EngineConnectionAsync(target, _crypto, ct: ct);
+            var objects = await NativeSchema.CaptureAsync(target.Engine, connectionString, objectTypes, ct);
+            return (objects, target.Name, "connection", target.Engine, connectionString);
         }
         if (endpoint.SnapshotId is { } snapshotId)
         {
@@ -201,11 +217,13 @@ public class SchemaCompareController : ControllerBase
             if (snapshot is null) return null;
             await EnvironmentVisibility.RequireSnapshotAsync(_db,snapshot);
             var objects = JsonSerializer.Deserialize<List<SchemaSnapshotObject>>(snapshot.Content) ?? [];
-            var dict = objects.ToDictionary(item => item.Key, StringComparer.OrdinalIgnoreCase);
+            var scope = NativeSchema.Types(snapshot.Engine, objectTypes);
+            var dict = objects.Where(item => scope.Contains(item.Type)).ToDictionary(item => item.Key,
+                snapshot.Engine == DatabaseEngines.SqlServer ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             var label = string.IsNullOrWhiteSpace(snapshot.Description)
                 ? $"{snapshot.SourceTargetName} · {snapshot.Environment}"
                 : $"{snapshot.SourceTargetName} · {snapshot.Environment} ({snapshot.Description})";
-            return (dict, label, "snapshot", null);
+            return (dict, label, "snapshot", snapshot.Engine, null);
         }
         return null;
     }
@@ -218,25 +236,30 @@ public class SchemaCompareController : ControllerBase
     public async Task<IActionResult> Export([FromBody] BuildSchemaUpdateScriptRequest request)
     {
         if (!DifferentEndpoints(request.Source, request.Destination)) return BadRequest(new { message = "Choose two different available connections or snapshots." });
-        var source = await ResolveAsync(request.Source, request.ObjectTypes);
-        var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
-        if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
         try
         {
+            var source = await ResolveAsync(request.Source, request.ObjectTypes);
+            var destination = await ResolveAsync(request.Destination, request.ObjectTypes);
+            if (source is null || destination is null) return BadRequest(new { message = "Choose two different available connections or snapshots." });
+            if (source.Value.Engine != destination.Value.Engine) return BadRequest(new { message = NativeSchema.DifferentEngines });
             var now = DateTime.UtcNow;
             var bytes = SchemaCompareExport.Build(await ExportSideAsync(source.Value), await ExportSideAsync(destination.Value), request.ObjectKeys, request.IncludeDrops, request.ObjectTypes,
                 request.Options, await LoadNameOverridesAsync(), CurrentUser, now);
             var name = System.Text.RegularExpressions.Regex.Replace($"schema-compare-{source.Value.Label}-to-{destination.Value.Label}", @"[^\w.-]+", "_");
             return File(bytes, "application/json", $"{(name.Length > 120 ? name[..120] : name)}-{now:yyyyMMdd-HHmmss}.json");
         }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return BadRequest(new { message = $"Could not export the comparison: {exception.Message}" }); }
     }
 
-    private static async Task<SchemaCompareExport.Side> ExportSideAsync((IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, string Label, string Kind, string? ConnectionString) side)
+    private static async Task<SchemaCompareExport.Side> ExportSideAsync((IReadOnlyDictionary<string, SchemaSnapshotObject> Objects, string Label, string Kind, string Engine, string? ConnectionString) side)
     {
-        if (side.ConnectionString is null) return new(side.Label, side.Kind, side.Objects);
+        if (side.ConnectionString is null || side.Engine != DatabaseEngines.SqlServer) return new(side.Label, side.Kind, side.Objects, Engine:side.Engine);
         // Reading the system views needs no more than the compare itself; if it fails the export is still useful without them.
         try { return new(side.Label, side.Kind, side.Objects, await SchemaCompareLiveCatalog.ReadAsync(side.ConnectionString)); }
+        catch (OperationCanceledException) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch (Exception exception) { return new(side.Label, side.Kind, side.Objects, null, ErrorRedactor.Sanitize(exception.Message, [side.ConnectionString])); }
     }
 }
