@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { engineNames } from '../../connections'
 import * as api from '../../api'
 import OperationLoader from '../../components/OperationLoader'
 import { verifyCandidates } from '../../fleet'
@@ -19,7 +20,7 @@ export default function FleetVerify() {
 
   useEffect(() => {
     let active = true
-    Promise.all([api.listSqlServerTargets(), api.listMigrations(), api.getVerifySettings().catch(() => undefined)]).then(([t, m, settings]) => {
+    Promise.all([api.listTargets(), api.listMigrations(), api.getVerifySettings().catch(() => undefined)]).then(([t, m, settings]) => {
       if (!active) return
       setTargets(t); setMigrations(m)
       if (settings?.allowedTags?.length) setAllowedTags(settings.allowedTags)
@@ -42,15 +43,15 @@ export default function FleetVerify() {
 
   return <section aria-labelledby="fleet-verify-heading">
     <h3 id="fleet-verify-heading">Verify a migration round trip</h3>
-    <p className="hint">Applies the selected migrations to a scratch database, runs their Down scripts, and checks the schema came back exactly as it was. It proves Down undoes Up before you ever need to roll back for real. It checks schema only: a migration that changes data, or a Down script that cannot restore deleted rows, is not covered.</p>
+    <p className="hint">Applies the selected migrations to a scratch database, runs their Down scripts, and compares the visible schema before and after the round trip. Review database-specific SQL first. This check covers captured object types and excludes row data.</p>
     <div className="verify-warning" role="note">
       <strong>This really changes the scratch database.</strong> It only runs on a connection tagged {allowedTags.join(' or ')}. Pick a copy that is safe to modify (Clone Database makes one), and one that does not already have the selected migrations.
     </div>
     {error && <p className="error-message" role="alert">{error}</p>}
     <div className="fleet-toolbar">
-      <label>Scratch connection <select className="select" value={scratchId} onChange={event => { setScratchId(event.target.value); setResult(undefined) }}>
+      <label>Scratch connection <select className="select" value={scratchId} onChange={event => { setScratchId(event.target.value); setConfirmed(false); setResult(undefined) }}>
         <option value="">Choose a scratch connection…</option>
-        {candidates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        {candidates.map(t => <option key={t.id} value={t.id}>{t.name}{t.engine && t.engine !== 'sqlserver' ? ' · ' + engineNames[t.engine] : ''}</option>)}
       </select></label>
     </div>
     {!candidates.length && targets.length > 0 && <p className="hint">No connection is tagged {allowedTags.join(' or ')} yet. Add one of those tags to a connection that is safe to modify in Available Connections.</p>}

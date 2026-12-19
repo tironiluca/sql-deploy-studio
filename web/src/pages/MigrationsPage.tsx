@@ -95,7 +95,7 @@ export default function MigrationsPage({ isActive = true, onOpenDeploy }: { isAc
     setBusy(true); setAdapting(true); setError('')
     setEditor({ ...editor, adaptation:undefined })
     try {
-      const result = await api.adaptMigration(editor.content, editor.file.trim())
+      const result = await api.adaptMigration(editor.content, editor.file.trim(), editor.engine)
       setEditor({ ...editor, content:result.sql, adaptation:result })
     } catch (error) { setError(messageOf(error)) }
     finally { setBusy(false); setAdapting(false) }

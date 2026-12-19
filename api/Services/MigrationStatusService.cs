@@ -1,4 +1,3 @@
-using Microsoft.Data.SqlClient;
 using SqlDeploy.Api.Models;
 
 namespace SqlDeploy.Api.Services;
@@ -102,25 +101,16 @@ public sealed class MigrationStatusService
     {
         try
         {
-            await using var conn = new SqlConnection(_crypto.Decrypt(target.EncryptedConnectionString));
+            await using var conn = TargetConnections.Create(target.Engine, _crypto.Decrypt(target.EncryptedConnectionString));
             await conn.OpenAsync(ct);
-            await using (var exists = new SqlCommand("SELECT CASE WHEN OBJECT_ID('dbo.__schema_migrations','U') IS NULL THEN 0 ELSE 1 END", conn) { CommandTimeout = 30 })
-            {
-                if (Convert.ToInt32(await exists.ExecuteScalarAsync(ct)) == 0) return new(target, false, [], null);
-            }
-            var rows = new List<AppliedMigrationRow>();
-            await using var cmd = new SqlCommand("SELECT version, hash, applied_at, applied_by FROM dbo.__schema_migrations", conn) { CommandTimeout = 30 };
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-                rows.Add(new(reader.GetString(0), (byte[])reader.GetValue(1),
-                    reader.IsDBNull(2) ? null : DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc),
-                    reader.IsDBNull(3) ? null : reader.GetString(3)));
-            return new(target, true, rows, null);
+            var rows = await FleetHistory.ReadAsync(target.Engine, conn, null, 30, ct);
+            return new(target, rows is not null, rows ?? [], null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            return new(target, false, [], ex.Message);
+            return new(target, false, [], target.Engine == DatabaseEngines.SqlServer ? ex.Message
+                : "Could not read migration history. Check the connection, selected database and permissions.");
         }
     }
 }

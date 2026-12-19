@@ -1,3 +1,4 @@
+using SqlDeploy.Api.Models;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -41,37 +42,41 @@ public sealed class OrphanedHistoryService(IConfiguration configuration)
         return selected.Select(e=>e.Version).ToArray();
     }
 
-    public async Task<OrphanedHistoryEntry[]> PreviewAsync(string connectionString,IReadOnlyList<Migration> files,CancellationToken ct)
+    public async Task<OrphanedHistoryEntry[]> PreviewAsync(string connectionString, IReadOnlyList<Migration> files, CancellationToken ct,
+        string engine = DatabaseEngines.SqlServer)
     {
-        await using var connection=new SqlConnection(connectionString);await connection.OpenAsync(ct);
-        return Preview(await TargetMigrationJournal.IdentityAsync(connection,ct),files,await ReadAsync(connection,null,ct));
+        await using var connection = TargetConnections.Create(engine, connectionString);
+        await connection.OpenAsync(ct);
+        var identity = connection is SqlConnection sql ? await TargetMigrationJournal.IdentityAsync(sql, ct)
+            : await NativeMigrations.IdentityAsync(connection, ct);
+        return Preview(identity, files, await FleetHistory.ReadAsync(engine, connection, null, timeout, ct) ?? []);
     }
 
-    public async Task<string[]> DeleteAsync(string connectionString,Func<IReadOnlyList<Migration>> loadFiles,OrphanedHistorySelection[] selected,CancellationToken ct)
+    public async Task<string[]> DeleteAsync(string connectionString, Func<IReadOnlyList<Migration>> loadFiles, OrphanedHistorySelection[] selected,
+        CancellationToken ct, string engine = DatabaseEngines.SqlServer)
     {
-        await using var connection=new SqlConnection(connectionString);await connection.OpenAsync(ct);
-        await using var lease=await DatabaseWriteLock.AcquireAsync(connection,lockTimeout,ct);
-        await TargetMigrationJournal.CheckOutstandingAsync(connection,ct);
-        var identity=await TargetMigrationJournal.IdentityAsync(connection,ct);
-        await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
-        var history=await ReadAsync(connection,transaction,ct);
+        await using var connection = TargetConnections.Create(engine, connectionString);
+        await connection.OpenAsync(ct);
+        var sql = connection as SqlConnection;
+        await using var lease = sql is not null ? await DatabaseWriteLock.AcquireAsync(sql, lockTimeout, ct)
+            : await NativeMigrations.LockAsync(connection, lockTimeout, ct);
+        if (sql is not null) await TargetMigrationJournal.CheckOutstandingAsync(sql, ct);
+        else await NativeMigrations.CheckOutstandingAsync(connection, ct);
+        var identity = sql is not null ? await TargetMigrationJournal.IdentityAsync(sql, ct)
+            : await NativeMigrations.IdentityAsync(connection, ct);
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        var history = await FleetHistory.ReadAsync(engine, connection, transaction, timeout, ct) ?? [];
         // Reload the workspace library at confirmation time: a restored script
         // must never have its history removed using an older preview.
-        var versions=ValidateSelection(Preview(identity,loadFiles(),history),selected);
-        foreach(var version in versions) {
-            var removed=await connection.ExecuteAsync(new CommandDefinition("DELETE FROM dbo.__schema_migrations WHERE version=@version",new {version},transaction,timeout,cancellationToken:ct));
-            if(removed!=1)throw new InvalidOperationException("Migration history changed during deletion. Refresh the preview.");
+        var versions = ValidateSelection(Preview(identity, loadFiles(), history), selected);
+        foreach (var version in versions)
+        {
+            var removed = await connection.ExecuteAsync(new CommandDefinition(
+                $"DELETE FROM {FleetHistory.Table(engine)} WHERE version=@version", new {version}, transaction, timeout, cancellationToken:ct));
+            if (removed != 1) throw new InvalidOperationException("Migration history changed during deletion. Refresh the preview.");
         }
         try { await transaction.CommitAsync(ct); }
-        catch(Exception ex) { throw new InvalidOperationException("Could not confirm history deletion. Refresh Fleet before retrying.",ex); }
+        catch (Exception ex) { throw new InvalidOperationException("Could not confirm history deletion. Refresh Fleet before retrying.", ex); }
         return versions;
-    }
-
-    private async Task<AppliedMigrationRow[]> ReadAsync(SqlConnection connection,SqlTransaction? transaction,CancellationToken ct)
-    {
-        if(await connection.ExecuteScalarAsync<int>(new CommandDefinition("SELECT CASE WHEN OBJECT_ID('dbo.__schema_migrations','U') IS NULL THEN 0 ELSE 1 END",transaction:transaction,commandTimeout:timeout,cancellationToken:ct))==0)return [];
-        var rows=await connection.QueryAsync<(string Version,byte[] Hash,DateTime? AppliedAt,string? AppliedBy)>(new CommandDefinition(
-            "SELECT version,hash,applied_at,applied_by FROM dbo.__schema_migrations"+(transaction is null?"":" WITH(UPDLOCK,HOLDLOCK)"),transaction:transaction,commandTimeout:timeout,cancellationToken:ct));
-        return rows.Select(r=>new AppliedMigrationRow(r.Version,r.Hash,r.AppliedAt.HasValue?DateTime.SpecifyKind(r.AppliedAt.Value,DateTimeKind.Utc):null,r.AppliedBy)).ToArray();
     }
 }

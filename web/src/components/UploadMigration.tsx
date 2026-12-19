@@ -3,11 +3,12 @@ import { useId, useRef, useState } from 'react'
 import { SqlCode } from '../sql/highlight'
 import OperationLoader from './OperationLoader'
 import { isValidMigrationFileName, newMigrationFileName } from '../migrationEditor'
+import MigrationEngineCheck from './MigrationEngineCheck'
+import type { DatabaseEngine } from '../connections'
 import MigrationAdaptationResult from './MigrationAdaptationResult'
 
 const migrationTemplate = `-- +migrate Up
 -- Describe and implement the forward change below.
--- GO on its own line is supported as a batch separator.
 
 
 -- +migrate Down
@@ -32,6 +33,7 @@ export default function UploadMigration({ onUploaded }: Props){
   const [preview,setPreview] = useState('')
   const [uploading,setUploading] = useState(false)
   const [pasting,setPasting] = useState(false)
+  const [engine,setEngine] = useState<DatabaseEngine>('sqlserver')
   const [adapting,setAdapting] = useState(false)
   const [adapted,setAdapted] = useState<MigrationAdaptation|null>(null)
   // Changing the key remounts the file input, which is the only way to clear it.
@@ -94,7 +96,7 @@ export default function UploadMigration({ onUploaded }: Props){
     if (adapting || uploading || pasting || !text.trim()) return
     setAdapting(true); setMsg(''); setAdapted(null)
     try {
-      const result = await adaptMigration(text, source === 'paste' ? name : file?.name)
+      const result = await adaptMigration(text, source === 'paste' ? name : file?.name, engine)
       setSql(result.sql); setAdapted(result)
       if (source === 'file' && file){ setFileName(file.name); setSource('paste') }
     } catch (e) {
@@ -119,7 +121,8 @@ export default function UploadMigration({ onUploaded }: Props){
   return (
     <section className="upload-migration">
       <h3>Add a SQL migration</h3>
-      <p className="hint">Upload a file or paste SQL to review before adding it to the migration set. GO on its own line is supported. Use the template’s Up/Down markers to include rollback; plain SQL is a one-way migration. A script with its own BEGIN TRAN/COMMIT or a USE can be rewritten with Adapt for deployment.</p>
+      <p className="hint">Upload a file or paste SQL to review before adding it to the migration set. Use the template’s Up/Down markers to include rollback. Plain SQL is a one-way migration.</p>
+      <MigrationEngineCheck engine={engine} disabled={uploading || pasting || adapting} onChange={next=>{setEngine(next);setAdapted(null)}} />
       <fieldset className="upload-source" disabled={uploading || pasting || adapting}>
         <legend>Migration source</legend>
         <label><input type="radio" name={`${id}-source`} checked={source === 'file'} onChange={() => { setSource('file'); setMsg(''); setAdapted(null) }} />Upload file</label>
@@ -140,7 +143,7 @@ export default function UploadMigration({ onUploaded }: Props){
       <div className="upload-controls">
         <input key={inputKey} className="file" type='file' accept='.sql' hidden={source !== 'file'} disabled={uploading} aria-label="SQL migration file" onChange={e=>choose(e.target.files?.[0]||null)} />
         <button className="btn" type="button" onClick={send} disabled={uploading || pasting || adapting || (source === 'file' ? !file : !validName || !sql.trim())}>{uploading ? 'Uploading…' : source === 'paste' ? 'Save migration' : 'Upload migration'}</button>
-        <button className="btn nav-button" type="button" onClick={adapt} disabled={uploading || pasting || adapting || !(source === 'paste' ? sql : preview).trim()} title="Wrap or declare internal transactions and remove a leading USE so the script deploys">{adapting ? 'Adapting…' : 'Adapt for deployment'}</button>
+        <button className="btn nav-button" type="button" onClick={adapt} disabled={uploading || pasting || adapting || !(source === 'paste' ? sql : preview).trim()}>{adapting ? 'Checking…' : engine === 'sqlserver' ? 'Adapt for deployment' : 'Check for deployment'}</button>
         <button className="btn nav-button" type="button" onClick={downloadTemplate} disabled={uploading || adapting}>Download template</button>
       </div>
       {uploading && <OperationLoader message="Uploading migration…" compact />}

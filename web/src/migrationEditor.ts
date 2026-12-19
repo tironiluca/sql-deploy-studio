@@ -1,4 +1,5 @@
 import * as api from './api'
+import type { DatabaseEngine } from './connections'
 
 export const migrationTemplate = '-- +migrate Up\n-- Add the forward change here.\n\n\n-- +migrate Down\n-- Add the rollback here.\n'
 
@@ -11,7 +12,7 @@ export const isValidMigrationFileName = (file: string) => {
   return name.length > 4 && name.length <= 150 && !name.startsWith('.') && /\.sql$/i.test(name) && !/[<>:"/\\|?*\x00-\x1f]/.test(name)
 }
 
-export type MigrationEditorState = { mode: 'new' | 'view' | 'edit' | 'delete', script?: api.MigrationScript, file: string, content: string, metadata: api.MigrationMetadata, adaptation?: api.MigrationAdaptation }
+export type MigrationEditorState = { mode: 'new' | 'view' | 'edit' | 'delete', script?: api.MigrationScript, file: string, content: string, metadata: api.MigrationMetadata, engine?: DatabaseEngine, adaptation?: api.MigrationAdaptation }
 
 export const isEditable = (editor: MigrationEditorState | undefined) => editor?.mode === 'new' || editor?.mode === 'edit'
 

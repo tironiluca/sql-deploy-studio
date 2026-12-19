@@ -217,7 +217,8 @@ namespace SqlDeploy.Api.Controllers {
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Content)) return BadRequest(new { message = "The migration is empty." });
         if (Encoding.UTF8.GetByteCount(request.Content) > 10 * 1024 * 1024) return BadRequest(new { message = "The migration is larger than 10 MB." });
-        return Ok(MigrationAdapter.Adapt(request.Content, request.FileName));
+        if (!DatabaseEngines.IsSupported(request.Engine)) return BadRequest(new { message = "Choose a supported database engine." });
+        return Ok(MigrationAdapter.Adapt(request.Content, request.FileName, request.Engine));
     }
 
     // Saves migration text (for example a Schema Compare draft) as a new file.

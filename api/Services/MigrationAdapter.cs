@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SqlDeploy.Api.Models;
 
 namespace SqlDeploy.Api.Services;
 
@@ -41,15 +42,39 @@ public static class MigrationAdapter
     private static readonly Regex LeadingNoise = new(@"\A(?:[\s;]|GO\b|SET\s+\w+\s+(?:ON|OFF)\b)*\z", Ci);
     private static readonly Regex TrailingNoise = new(@"\A[\s;]*(?:GO\b[\s;]*)*\z", Ci);
 
+    // Native scripts can contain procedural bodies and dialect-specific quoting.
+    // Check exactly what the native runner checks without rewriting any SQL.
+    private static MigrationAdaptation CheckNativeScript(string script, string engine, MigrationTransactionMode mode)
+    {
+        if (engine is not (DatabaseEngines.PostgreSql or DatabaseEngines.MySql))
+            throw new InvalidOperationException("Choose a supported database engine.");
+        var (up, down) = MigrationParser.Sections(script);
+        var migration = new Migration("preview", script[up].Trim(), down is { } range ? script[range].Trim() : "", [], "", mode);
+        var issues = new List<string>();
+        foreach (var direction in string.IsNullOrWhiteSpace(migration.DownSql) ? new[] { "Up" } : ["Up", "Down"])
+        {
+            try { NativeMigrations.ValidateScript(engine, migration, direction, DryRunMode.None); }
+            catch (InvalidOperationException ex) { issues.Add($"{direction} — {ex.Message}"); }
+        }
+        var deployable = issues.Count == 0;
+        issues.Add("The transaction check leaves SQL unchanged. Review syntax and permissions on a disposable database before deploying.");
+        if (mode == MigrationTransactionMode.External)
+            issues.Add("External scripts commit their own changes. Review recovery steps before running.");
+        return new(script, mode, deployable, [], issues);
+    }
+
     private readonly record struct Edit(int Start, int Length, string Text);
 
-    public static MigrationAdaptation Adapt(string script, string? fileName = null)
+    public static MigrationAdaptation Adapt(string script, string? fileName = null, string engine = DatabaseEngines.SqlServer)
     {
         var declarations = MigrationParser.TransactionDeclarationRe.Matches(script);
         var declared = declarations.Count == 1 ? declarations[0].Groups[1].Value.Trim() : "Atomic";
         var external = declared.Equals("External", StringComparison.OrdinalIgnoreCase);
         if (declarations.Count > 1 || !external && !declared.Equals("Atomic", StringComparison.OrdinalIgnoreCase))
             return new(script, MigrationTransactionMode.Atomic, false, [], ["Keep at most one -- +migrate Transaction Atomic or Transaction External line, then adapt the script again."]);
+
+        if (engine != DatabaseEngines.SqlServer)
+            return CheckNativeScript(script, engine, external ? MigrationTransactionMode.External : MigrationTransactionMode.Atomic);
 
         var code = MigrationLinter.Blank(script);
         var (up, down) = MigrationParser.Sections(script);
