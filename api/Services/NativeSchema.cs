@@ -63,7 +63,7 @@ internal static class NativeSchema
         var objects = new Dictionary<string, SchemaSnapshotObject>(StringComparer.Ordinal);
         void Add(string schema, string name, string type, string ddl)
         {
-            if (string.IsNullOrWhiteSpace(ddl) || schema.Contains('|'))
+            if (string.IsNullOrWhiteSpace(ddl) || schema.Contains('|') || name.Contains('|'))
                 throw new InvalidOperationException("The catalog did not provide an unambiguous definition.");
             var key = $"{type}|{schema}|{name}";
             var script = ddl.TrimEnd();
@@ -121,7 +121,7 @@ internal static class NativeSchema
                 SELECT '', TRIGGER_NAME, CONCAT('CREATE TRIGGER `', REPLACE(TRIGGER_NAME, '`', '``'),
                        '` ', ACTION_TIMING, ' ', EVENT_MANIPULATION, ' ON `', REPLACE(EVENT_OBJECT_TABLE, '`', '``'),
                        '` FOR EACH ROW ', ACTION_STATEMENT)
-                FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()
+                FROM information_schema.TRIGGERS WHERE BINARY TRIGGER_SCHEMA=BINARY DATABASE()
                 """);
         }
         if (!scope.Any(t => t is "Table" or "View" or "Function" or "StoredProcedure")) return objects;

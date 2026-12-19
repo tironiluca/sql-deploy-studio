@@ -30,7 +30,7 @@ internal static partial class NativeMigrations
             {
                 var engines = await db.ExecuteScalarAsync<int>(Cmd("""
                     SELECT COUNT(*) FROM information_schema.tables
-                    WHERE table_schema=DATABASE() AND table_type='BASE TABLE' AND engine <> 'InnoDB'
+                    WHERE BINARY table_schema=BINARY DATABASE() AND table_type='BASE TABLE' AND engine <> 'InnoDB'
                     """, ct));
                 if (engines > 0) throw new InvalidOperationException("MySQL migrations require an InnoDB database.");
             }
@@ -42,8 +42,8 @@ internal static partial class NativeMigrations
                     "DatabaseName" => identity.Database == name,
                     "ObjectExists" when pg => await db.ExecuteScalarAsync<bool>(Cmd("SELECT pg_catalog.to_regclass(@name) IS NOT NULL",ct,new {name})),
                     "ObjectExists" => await db.ExecuteScalarAsync<bool>(Cmd("""
-                        SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE()
-                        AND (table_name=@name OR CONCAT(table_schema,'.',table_name)=@name))
+                        SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE()
+                        AND (BINARY table_name=BINARY @name OR BINARY CONCAT(table_schema,'.',table_name)=BINARY @name))
                         """,ct,new {name})),
                     "Permission" when pg => await db.ExecuteScalarAsync<bool>(Cmd(requirement.Scope switch
                     {
@@ -73,9 +73,9 @@ internal static partial class NativeMigrations
             SELECT EXISTS(
                 SELECT 1 FROM (
                     SELECT grantee,privilege_type FROM information_schema.user_privileges
-                    UNION ALL SELECT grantee,privilege_type FROM information_schema.schema_privileges WHERE table_schema=DATABASE()
+                    UNION ALL SELECT grantee,privilege_type FROM information_schema.schema_privileges WHERE BINARY table_schema=BINARY DATABASE()
                     UNION ALL SELECT grantee,privilege_type FROM information_schema.table_privileges
-                        WHERE @isObject AND table_schema=DATABASE() AND (table_name=@name OR CONCAT(table_schema,'.',table_name)=@name)
+                        WHERE @isObject AND table_schema=DATABASE() AND (BINARY table_name=BINARY @name OR BINARY CONCAT(table_schema,'.',table_name)=BINARY @name)
                 ) grants_for_account
                 WHERE grantee = CONCAT(QUOTE(SUBSTRING_INDEX(CURRENT_USER(),'@',1)),'@',QUOTE(SUBSTRING_INDEX(CURRENT_USER(),'@',-1)))
                 AND privilege_type=UPPER(@permission)
