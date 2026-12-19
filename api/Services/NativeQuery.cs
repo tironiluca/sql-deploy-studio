@@ -87,7 +87,11 @@ internal static class NativeQuery
         null or DBNull => null,
         float f when float.IsFinite(f) => f,
         double d when double.IsFinite(d) => d,
-        string or bool or byte or sbyte or short or ushort or int or uint or long or ulong or decimal
+        // Preserve precision across JSON and JavaScript for native BIGINT/numeric.
+        long n when n < -9007199254740991L || n > 9007199254740991L => n.ToString(CultureInfo.InvariantCulture),
+        ulong n when n > 9007199254740991UL => n.ToString(CultureInfo.InvariantCulture),
+        decimal n => n.ToString(CultureInfo.InvariantCulture),
+        string or bool or byte or sbyte or short or ushort or int or uint or long or ulong
             or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or Guid or byte[] => value,
         Array array => array.Cast<object>().Select(Cell).ToArray(),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture)
