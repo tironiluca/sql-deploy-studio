@@ -110,7 +110,8 @@ public sealed class DeploymentRecoveryController(AppDbContext db,CryptoService c
                 await using var connection=TargetConnections.Create(engine,value);await connection.OpenAsync(ct);
                 await using var writeLock=await Lock(connection,ct);
                 var identity=await Identity(connection,ct);
-                if (group.Any(step=>identity!=new DatabaseIdentity(step.DatabaseServer,step.DatabaseName)))
+                var comparison = connection is SqlConnection ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (group.Any(step=>!string.Equals(identity.Server,step.DatabaseServer,comparison) || !string.Equals(identity.Database,step.DatabaseName,comparison)))
                     return Conflict(new {message="Database identity changed during review."});
                 foreach(var step in group){
                     var receipt=await Receipt(connection,step.Id,ct);
