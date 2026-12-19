@@ -37,7 +37,11 @@ public sealed class DatabaseEngineTests
         await Assert.ThrowsAsync<UnsupportedEngineException>(() => db.ConnectionAsync(target, crypto));
         await Assert.ThrowsAsync<UnsupportedEngineException>(() => db.BindProfilesAsync([created.Id]));
         await Assert.ThrowsAsync<UnsupportedEngineException>(() => ExecutionAccess.TargetsAsync(db, [created.Id], "[]", true));
-        Assert.IsType<BadRequestObjectResult>(await controller.Update(created.Id, new("New name", value, [], edited.Revision, AllowBackgroundUse:true)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.BindProfilesAsync([created.Id], allowNative:true));
+        Assert.IsType<OkObjectResult>(await controller.Update(created.Id, new("New name", value, [], edited.Revision, AllowBackgroundUse:true)));
+        var bindings = await db.BindProfilesAsync([created.Id], allowNative:true);
+        var execution = await ExecutionAccess.TargetsAsync(db, [created.Id], System.Text.Json.JsonSerializer.Serialize(bindings), true, crypto, allowNative:true);
+        Assert.Equal(value, crypto.Decrypt(Assert.Single(execution).EncryptedConnectionString));
     }
 
     [Theory]
@@ -76,7 +80,7 @@ public sealed class DatabaseEngineTests
         var crypto = TestAppDb.NewCrypto();
         var queries = new QueriesController(db, crypto, new());
         Assert.IsType<BadRequestObjectResult>(await queries.Run(new([target.Id, other.Id], "SELECT 1")));
-        Assert.IsType<BadRequestObjectResult>(await queries.Run(new([target.Id], "SELECT @n", ParameterDefinitions:[new("n","Int",Required:false)])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => queries.Run(new([target.Id], "SELECT @n", ParameterDefinitions:[new("n","Int",Required:false)])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => queries.Run(new([target.Id], "SELECT 1")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new TargetsController(db, crypto, new()).Query(target.Id, new("SELECT 1")));
     }

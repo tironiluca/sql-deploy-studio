@@ -31,12 +31,12 @@ public static class ExecutionAccess
         if(automation is not null)db.AutomationTargetIds=AutomationAccess.Targets(automation);
     }
 
-    public static async Task<List<Target>> TargetsAsync(AppDbContext db, Guid[] ids, string bindingsJson, bool write,CryptoService? crypto=null,Guid? sandboxJobId=null)
+    public static async Task<List<Target>> TargetsAsync(AppDbContext db, Guid[] ids, string bindingsJson, bool write,CryptoService? crypto=null,Guid? sandboxJobId=null, bool allowNative = false)
     {
         if (ids.Length == 0) throw new UnauthorizedAccessException("This request has no selected connections. Create a new reviewed request.");
         var targets = await db.Targets.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync();
         if (targets.Count != ids.Distinct().Count()) throw new UnauthorizedAccessException("A selected connection is no longer available.");
-        foreach (var target in targets) DatabaseEngines.RequireSqlServer(target.Engine);
+        foreach (var target in targets) DatabaseEngines.RequireSupported(target.Engine, allowNative);
         if (db.ActiveWorkspace is null) return targets;
         if (write && await db.Deployments.AnyAsync(d => d.ReconciledAtUtc == null && (d.Status == DeploymentStatuses.NeedsReconciliation || d.Status == DeploymentStatuses.PartiallyApplied || d.Status == DeploymentStatuses.RollbackFailed)
             && d.TargetIds.Any(id => ids.Contains(id))))
@@ -51,7 +51,7 @@ public static class ExecutionAccess
                 || target.Revision != binding.TargetRevision || write && profile.Purpose == "ReadOnly")
                 throw new UnauthorizedAccessException($"A connection or credential grant changed. {NewRequest}");
             target.EncryptedConnectionString = profile.EncryptedSecret; // Detached, authorized execution copy only.
-            if(crypto is not null)await SandboxAccess.RequireAsync(db,crypto.Decrypt(profile.EncryptedSecret),sandboxJobId);
+            if(crypto is not null)await SandboxAccess.RequireAsync(db,crypto.Decrypt(profile.EncryptedSecret),sandboxJobId,engine:target.Engine);
             target.ConnectionContext = new(profile.Id, profile.Name, profile.Server, profile.Database, profile.HeaderColor, profile.ServerAlias);
             await db.RecordCredentialUseAsync(profile.Id, "UseBackgroundCredential");
         }
