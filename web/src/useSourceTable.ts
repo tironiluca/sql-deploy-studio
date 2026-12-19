@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
 import { completionContext, objectKey } from './sql/completion'
+import { catalogObjects } from './sql/explorer'
 import { errorMessage } from './errors'
 
 // The connection the rows came from may differ from the suggestions database, so read its own
@@ -17,7 +18,7 @@ export function useSourceTable(targetId:string, sql:string) {
     setObjects(undefined); setChoice(''); setError('')
     api.getDatabaseCatalog(targetId).then(catalog => {
       if (!active) return
-      const items:api.DatabaseObject[] = [...catalog.tables.map(t => ({ schema:t.schema, name:t.name, type:'table' as const })), ...catalog.views.map(v => ({ schema:v.schema, name:v.name, type:'view' as const }))]
+      const items = catalogObjects(catalog).filter(item => item.type === 'table' || item.type === 'view')
       setObjects(items)
       const found = completionContext(sql, 0, items).bindings
       if (found.length === 1) setChoice(objectKey(found[0].object))

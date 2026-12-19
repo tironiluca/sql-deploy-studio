@@ -8,8 +8,9 @@ namespace SqlDeploy.Api.Services;
 public static partial class ReferenceDataService
 {
     // Keys and enabled foreign keys come from the catalog, never from client hints.
-    public static async Task<ReferenceTableMetadata[]> CatalogAsync(string connectionString,CancellationToken ct=default)
+    public static async Task<ReferenceTableMetadata[]> CatalogAsync(string connectionString,CancellationToken ct=default,string engine=DatabaseEngines.SqlServer)
     {
+        if (engine != DatabaseEngines.SqlServer) return await NativeTablesAsync(engine,connectionString,ct);
         await using var connection=new SqlConnection(connectionString);
         await connection.OpenAsync(ct);
         await using var command=connection.CreateCommand();command.CommandTimeout=30;
@@ -78,16 +79,16 @@ public static partial class ReferenceDataService
         return ordered.ToArray();
     }
 
-    public static Task<ReferenceTableCapture[]> ReadBatchAsync(string source,string destination,ReferenceTableSpec[] specs,CancellationToken ct=default)
-        =>ReadBatchAsync(source,destination,new ReferenceBatchRequest(Guid.Empty,Guid.Empty,specs.Select(s=>new ReferenceTableName(s.Schema,s.Table)).ToArray(),specs[0].StringComparison,specs[0].MaxRows),ct);
+    public static Task<ReferenceTableCapture[]> ReadBatchAsync(string source,string destination,ReferenceTableSpec[] specs,CancellationToken ct=default,string engine=DatabaseEngines.SqlServer)
+        =>ReadBatchAsync(source,destination,new ReferenceBatchRequest(Guid.Empty,Guid.Empty,specs.Select(s=>new ReferenceTableName(s.Schema,s.Table)).ToArray(),specs[0].StringComparison,specs[0].MaxRows),ct,engine);
 
-    public static async Task<ReferenceTableCapture[]> ReadBatchAsync(string source,string destination,ReferenceBatchRequest request,CancellationToken ct=default)
+    public static async Task<ReferenceTableCapture[]> ReadBatchAsync(string source,string destination,ReferenceBatchRequest request,CancellationToken ct=default,string engine=DatabaseEngines.SqlServer)
     {
-        var sourceMetadata=await CatalogAsync(source,ct);var destinationMetadata=await CatalogAsync(destination,ct);
+        var sourceMetadata=await CatalogAsync(source,ct,engine);var destinationMetadata=await CatalogAsync(destination,ct,engine);
         var resolved=ResolveTables(request,sourceMetadata,destinationMetadata);
         var captures=new List<ReferenceTableCapture>();var size=0;
         foreach(var spec in resolved) {
-            var capture=new ReferenceCapture(await ReadAsync(source,spec,ct),await ReadAsync(destination,spec,ct));
+            var capture=new ReferenceCapture(await ReadAsync(source,spec,ct,engine),await ReadAsync(destination,spec,ct,engine));
             Compare(spec,capture);
             size+=JsonSerializer.Serialize(capture).Length;
             if(size>4_000_000)throw new InvalidOperationException("Selected reference tables exceed the total capture limit; select fewer tables.");
@@ -102,7 +103,7 @@ public static partial class ReferenceDataService
         .Where(c=>c.Kind!="Delete").Select(c=>c with {Id=BatchChangeId(table.Specification,c.Id)}).ToArray();
     private static string BatchChangeId(ReferenceTableSpec spec,string id)=>ReleaseService.Hash(JsonSerializer.Serialize(new[]{spec.Schema,spec.Table,id}));
 
-    public static SchemaMigrationDraftView BuildBatch(ReferenceTableCapture[] captures,string[] selectedIds,DateTime now)
+    public static SchemaMigrationDraftView BuildBatch(ReferenceTableCapture[] captures,string[] selectedIds,DateTime now,string engine=DatabaseEngines.SqlServer)
     {
         var ids=selectedIds.ToHashSet(StringComparer.Ordinal);
         var all=captures.SelectMany(BatchChanges).ToArray();
@@ -113,7 +114,7 @@ public static partial class ReferenceDataService
             var table=captures.Single(c=>c.Specification.Schema==spec.Schema && c.Specification.Table==spec.Table);
             var selected=Compare(spec,table.Capture).Where(c=>c.Kind!="Delete" && ids.Contains(BatchChangeId(spec,c.Id))).Select(c=>c.Id).ToArray();
             if(selected.Length==0)continue;
-            var draft=Build(spec,table.Capture,selected,false,now);
+            var draft=Build(spec,table.Capture,selected,false,now,engine);
             var sections=MigrationParser.Sections(draft.Content);
             up.Add(draft.Content[sections.Up]);
             down.Insert(0,draft.Content[sections.Down!.Value]);
@@ -121,13 +122,15 @@ public static partial class ReferenceDataService
         var content=$"-- +migrate Transaction Atomic\n-- Reference-data preview SHA256: {Fingerprint(captures)}\n-- +migrate Up\n{string.Join("\n",up)}\n-- +migrate Down\n{string.Join("\n",down)}";
         if(content.Length>900000)throw new InvalidOperationException("The generated migration exceeds the supported size; reduce the reviewed change set.");
         var version=now.ToString("yyyyMMddHHmmssfff",CultureInfo.InvariantCulture);
-        return new(version+"_reference_data.sql",version,content,ids.Count,["Inserts and updates follow database foreign-key dependencies; rollback uses reverse order. Destination-only rows are retained. Review and test before execution; triggers and constraints remain active."]);
+        return new(version+"_reference_data.sql",version,content,ids.Count,[..engine == DatabaseEngines.SqlServer ? Array.Empty<string>() : NativeWarnings(engine), "Inserts and updates follow database foreign-key dependencies; rollback uses reverse order. Destination-only rows are retained. Review and test before execution; triggers and constraints remain active."]);
     }
 
-    public static string QueryScript(string content)
+    public static string QueryScript(string content,string engine=DatabaseEngines.SqlServer)
     {
         var sections=MigrationParser.Sections(content);
         // Only forward SQL is opened in Query. A migration's rollback must never run with its Up section.
+        if (engine == DatabaseEngines.PostgreSql) return $"BEGIN;\n{content[sections.Up].Trim()}\nCOMMIT;\n";
+        if (engine == DatabaseEngines.MySql) return $"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;\nSTART TRANSACTION;\n{content[sections.Up].Trim()}\nCOMMIT;\n";
         return "SET XACT_ABORT ON;\nBEGIN TRY\nBEGIN TRANSACTION;\n"+content[sections.Up].Trim()+
             "\nCOMMIT TRANSACTION;\nEND TRY\nBEGIN CATCH\nIF XACT_STATE() <> 0 ROLLBACK TRANSACTION;\nTHROW;\nEND CATCH;\n";
     }

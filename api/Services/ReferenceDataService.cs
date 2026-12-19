@@ -19,9 +19,10 @@ public static partial class ReferenceDataService
             || spec.StringComparison is not ("Ordinal" or "OrdinalIgnoreCase") || spec.IdentityMode is not ("Reject" or "Preserve" or "Ignore") || spec.MaxRows is <1 or >2000)
             throw new InvalidOperationException("Declare one table, 1–16 unique nonignored keys, supported comparison/identity rules and a row limit of 1–2000.");
     }
-    public static async Task<ReferenceRows> ReadAsync(string connectionString,ReferenceTableSpec spec,CancellationToken ct=default)
+    public static async Task<ReferenceRows> ReadAsync(string connectionString,ReferenceTableSpec spec,CancellationToken ct=default, string engine=DatabaseEngines.SqlServer)
     {
         Validate(spec);
+        if (engine != DatabaseEngines.SqlServer) return await ReadNativeAsync(engine, connectionString, spec, ct);
         await using var connection=new SqlConnection(connectionString);await connection.OpenAsync(ct);
         await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var metadata=connection.CreateCommand();metadata.Transaction=transaction;metadata.CommandTimeout=30;
@@ -93,7 +94,7 @@ public static partial class ReferenceDataService
         }
         return changes.ToArray();
     }
-    public static SchemaMigrationDraftView Build(ReferenceTableSpec spec,ReferenceCapture capture,string[] selectedIds,bool includeDeletes,DateTime now)
+    public static SchemaMigrationDraftView Build(ReferenceTableSpec spec,ReferenceCapture capture,string[] selectedIds,bool includeDeletes,DateTime now, string engine=DatabaseEngines.SqlServer)
     {
         var all=Compare(spec,capture);var ids=selectedIds.Distinct().ToHashSet(StringComparer.Ordinal);
         if(ids.Count==0 || ids.Except(all.Select(c=>c.Id)).Any())throw new InvalidOperationException("Select concrete changes from the current preview.");
@@ -102,13 +103,15 @@ public static partial class ReferenceDataService
         var expected=Index(spec,capture.Destination);
         foreach(var change in changes){if(change.After is null)expected.Remove(change.Key);else expected[change.Key]=change.After;}
         var post=new ReferenceRows(capture.Destination.Columns,expected.Values.ToArray());
-        var up=Script(spec,capture.Destination,post,changes);
+        string Generate(ReferenceRows before, ReferenceRows after, ReferenceChange[] edits) =>
+            engine == DatabaseEngines.SqlServer ? Script(spec,before,after,edits) : NativeScript(engine,spec,before,after,edits);
+        var up=Generate(capture.Destination,post,changes);
         var reverse=changes.Reverse().Select(c=>new ReferenceChange(c.Id,c.Kind=="Insert"?"Delete":c.Kind=="Delete"?"Insert":"Update",c.Key,c.After,c.Before)).ToArray();
-        var down=Script(spec,post,capture.Destination,reverse);
+        var down=Generate(post,capture.Destination,reverse);
         var content=$"-- +migrate Transaction Atomic\n-- Reference-data preview SHA256: {Fingerprint(capture)}\n-- +migrate Up\n{up}\n-- +migrate Down\n{down}";
         if(content.Length>900000)throw new InvalidOperationException("The generated migration exceeds the supported size; reduce the reviewed change set.");
         var version=now.ToString("yyyyMMddHHmmssfff",CultureInfo.InvariantCulture);
-        return new(version+"_reference_data.sql",version,content,changes.Length,["Review the data payload before saving. Generated SQL holds a table write lock and rejects changed compared rows. Ignored columns are outside the guarantee. Use release approval, SQL validation gates and a disposable Up/Down test."]);
+        return new(version+"_reference_data.sql",version,content,changes.Length,engine != DatabaseEngines.SqlServer ? NativeWarnings(engine) : ["Review the data payload before saving. Generated SQL holds a table write lock and rejects changed compared rows. Ignored columns are outside the guarantee. Use release approval, SQL validation gates and a disposable Up/Down test."]);
     }
     private static string Script(ReferenceTableSpec spec,ReferenceRows before,ReferenceRows after,ReferenceChange[] changes)
     {
