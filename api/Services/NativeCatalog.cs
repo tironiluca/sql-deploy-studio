@@ -49,11 +49,12 @@ internal static class NativeCatalog
               AND t.table_type IN ('BASE TABLE','VIEW')
             GROUP BY t.table_schema,t.table_name,t.table_type ORDER BY 1,2
             """ : """
-            SELECT t.table_schema,t.table_name,t.table_type,count(c.column_name)
-            FROM information_schema.tables t LEFT JOIN information_schema.columns c
-              ON c.table_schema=t.table_schema AND c.table_name=t.table_name
-            WHERE t.table_schema=DATABASE() AND t.table_type IN ('BASE TABLE','VIEW')
-            GROUP BY t.table_schema,t.table_name,t.table_type ORDER BY 1,2
+            SELECT t.table_schema,t.table_name,t.table_type,
+                (SELECT count(*) FROM information_schema.columns c
+                 WHERE BINARY c.table_schema=BINARY t.table_schema AND BINARY c.table_name=BINARY t.table_name)
+            FROM information_schema.tables t
+            WHERE BINARY t.table_schema=BINARY DATABASE() AND t.table_type IN ('BASE TABLE','VIEW')
+            ORDER BY 1,2
             """, ct))).ToArray();
         var routines = await db.QueryAsync<(string Schema,string Name,string Type)>(Query(pg ? """
             SELECT n.nspname, p.proname, CASE WHEN p.prokind='p' THEN 'procedure'
@@ -66,7 +67,7 @@ internal static class NativeCatalog
             ORDER BY 1,2
             """ : """
             SELECT routine_schema, routine_name, CASE WHEN routine_type='PROCEDURE' THEN 'procedure' ELSE 'scalarFunction' END
-            FROM information_schema.routines WHERE routine_schema=DATABASE() ORDER BY 1,2
+            FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE() ORDER BY 1,2
             """, ct));
         DatabaseTypeView[] types = [];
         if (pg)
@@ -101,7 +102,7 @@ internal static class NativeCatalog
                 """ : """
                 SELECT constraint_name,table_schema,table_name,column_name,referenced_table_schema,referenced_table_name,referenced_column_name
                 FROM information_schema.key_column_usage
-                WHERE table_schema=DATABASE() AND referenced_table_schema=DATABASE() AND referenced_table_name IS NOT NULL
+                WHERE BINARY table_schema=BINARY DATABASE() AND BINARY referenced_table_schema=BINARY DATABASE() AND referenced_table_name IS NOT NULL
                 ORDER BY table_schema,table_name,constraint_name,ordinal_position
                 """, ct));
             return rows.Select(r=>new DatabaseRelationshipView(r.Key,r.FromSchema,r.FromTable,r.FromColumn,r.ToSchema,r.ToTable,r.ToColumn,false)).ToArray();
@@ -119,10 +120,10 @@ internal static class NativeCatalog
             WHERE n.nspname=@schema AND p.proname=@name AND p.prokind IN ('p','f') AND has_function_privilege(p.oid,'EXECUTE')
             """ : """
             SELECT CASE WHEN table_type='VIEW' THEN 'view' ELSE 'table' END FROM information_schema.tables
-            WHERE table_schema=@schema AND table_name=@name
+            WHERE BINARY table_schema=BINARY @schema AND BINARY table_name=BINARY @name
             UNION ALL
             SELECT CASE WHEN routine_type='PROCEDURE' THEN 'procedure' ELSE 'scalarFunction' END FROM information_schema.routines
-            WHERE routine_schema=@schema AND routine_name=@name
+            WHERE BINARY routine_schema=BINARY @schema AND BINARY routine_name=BINARY @name
             """,ct,new {schema,name}))).ToArray();
         if (found.Length > 1) throw new InvalidOperationException("This name has multiple objects or overloads. Select a unique object.");
         return found.SingleOrDefault();
@@ -149,7 +150,7 @@ internal static class NativeCatalog
                     """ : """
                     SELECT ordinal_position,column_name,column_type,is_nullable='YES',
                            extra LIKE '%auto_increment%',generation_expression<>''
-                    FROM information_schema.columns WHERE table_schema=@schema AND table_name=@name ORDER BY ordinal_position
+                    FROM information_schema.columns WHERE BINARY table_schema=BINARY @schema AND BINARY table_name=BINARY @name ORDER BY ordinal_position
                     """,ct,new { schema,name }));
                 columns = rows.Select(r=>new DatabaseColumnView(r.Ordinal,r.Name,r.Type,r.Nullable,r.Identity,r.Computed,r.Computed)).ToArray();
             }
@@ -162,7 +163,7 @@ internal static class NativeCatalog
                     WHERE r.routine_schema=@schema AND r.routine_name=@name ORDER BY p.ordinal_position
                     """ : """
                     SELECT ordinal_position,parameter_name,dtd_identifier,COALESCE(parameter_mode IN ('OUT','INOUT'),0),COALESCE(parameter_mode='INOUT',0)
-                    FROM information_schema.parameters WHERE specific_schema=@schema AND specific_name=@name ORDER BY ordinal_position
+                    FROM information_schema.parameters WHERE BINARY specific_schema=BINARY @schema AND BINARY specific_name=BINARY @name ORDER BY ordinal_position
                     """,ct,new {schema,name}));
                 parameters = rows.Select(r=>new DatabaseParameterView(r.Ordinal,r.Name,r.Type,r.Output,r.InputOutput)).ToArray();
             }
