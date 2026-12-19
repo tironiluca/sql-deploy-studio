@@ -82,24 +82,45 @@ test('typing while IntelliSense loads and accepting completions keeps the cursor
   } finally { release() }
 })
 
-test('native SQL rejects mixed selections and skips SQL Server catalog requests',async({page})=>{
-  const catalogs:string[]=[]
-  await page.route('**/api/targets',route=>route.fulfill({json:[
-    {id:'dev',name:'Development',tags:['DEV'],engine:'sqlserver'},
-    {id:'pg',name:'Inventory',tags:[],engine:'postgresql'},
-  ]}))
-  await page.route('**/api/explorer/targets/pg/**',route=>{catalogs.push(route.request().url());return route.fulfill({json:{}})})
-  await page.reload()
-  await page.getByRole('checkbox',{name:'Inventory'}).check()
-  await expect(page.getByText('Select connections for a single database engine.')).toBeVisible()
-  await expect(page.locator('.query-run')).toBeDisabled()
-  await page.getByRole('checkbox',{name:'Development DEV'}).uncheck()
-  await expect(page.getByRole('button',{name:'Compare mode'})).toBeDisabled()
-  await expect(page.locator('.query-editor-status')).toContainText('PostgreSQL')
-  await writeSql(page,'SELECT current_database()')
-  const request=page.waitForRequest(r=>r.url().endsWith('/api/queries'))
-  await page.locator('.query-run').click()
-  expect((await request).postDataJSON().targetIds).toEqual(['pg'])
-  await expect(page.locator('.query-run')).toBeEnabled()
-  expect(catalogs).toEqual([])
-})
+for (const engine of ['postgresql', 'mysql'] as const) {
+  test(`${engine} explorer uses the selected dialect for object and relationship scripts`, async ({page}) => {
+    const name = engine === 'postgresql' ? 'PostgreSQL' : 'MySQL'
+    const quote = engine === 'postgresql' ? '"' : '`'
+    const table = `${quote}sales${quote}.${quote}orders${quote}`
+    await page.route('**/api/targets',route=>route.fulfill({ json:[
+      {id:'dev',name:'Development',tags:['DEV'],engine:'sqlserver'},
+      {id:'native',name:'Inventory',tags:[],engine},
+    ] }))
+    await page.route('**/api/explorer/targets/native/catalog', route => route.fulfill({ json:{
+      engine, tables:[{schema:'sales',name:'orders',columnCount:1}], views:[], routines:[],
+    } }))
+    await page.route('**/api/explorer/targets/native/objects/sales/orders', route => route.fulfill({ json:{
+      columns:[{ordinal:1,name:'customer',type:'int',isNullable:false}],
+    } }))
+    await page.route('**/api/explorer/targets/native/relationships', route => route.fulfill({ json:[{
+      foreignKeyName:'customer_fk', fromSchema:'sales', fromTable:'orders', fromColumn:'customer',
+      toSchema:'sales', toTable:'customers', toColumn:'id', isDisabled:false,
+    }] }))
+    await page.reload()
+    await page.getByRole('checkbox',{name:'Inventory'}).check()
+    await expect(page.getByText('Select connections for a single database engine.')).toBeVisible()
+    await expect(page.locator('.query-run')).toBeDisabled()
+    await page.getByRole('checkbox',{name:'Development DEV'}).uncheck()
+    await expect(page.getByRole('button',{name:'Compare mode'})).toBeEnabled()
+    await expect(page.locator('.query-editor-status')).toContainText(name)
+    await page.getByRole('button',{name:'Browse objects for Inventory'}).click()
+    await expect(page.getByLabel('Suggestions database')).toHaveValue('native')
+    await page.getByRole('button',{name:'Actions for sales.orders'}).click()
+    await page.getByRole('menuitem',{name:'Select top 1000 rows'}).click()
+    await expect(page.getByRole('tab',{name:/Query-2\.sql/})).toHaveAttribute('aria-selected', 'true')
+    const request = page.waitForRequest(r => r.url().endsWith('/api/queries'))
+    await page.locator('.query-run').click()
+    expect((await request).postDataJSON()).toMatchObject({
+      targetIds:['native'], sql:`SELECT\n    ${quote}customer${quote}\nFROM ${table}\nLIMIT 1000;\n`,
+    })
+    await page.getByRole('button',{name:/Foreign keys/}).click()
+    await page.getByRole('button',{name:/customer_fk/}).click()
+    await expect(page.getByRole('tab',{name:/Query-3\.sql/})).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.view-lines')).toContainText(`src.${quote}customer${quote} = ref.${quote}id${quote}`)
+  })
+}

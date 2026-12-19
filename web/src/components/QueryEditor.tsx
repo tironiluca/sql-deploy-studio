@@ -16,7 +16,7 @@ import 'monaco-editor/features/wordOperations/register'
 import 'monaco-editor/features/codicon/register'
 import 'monaco-editor/languages/definitions/sql/register'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
-import type { DatabaseColumn, DatabaseObject, DatabaseParameter, DatabaseScriptAction } from '../api'
+import type { DatabaseColumn, DatabaseObject, DatabaseParameter, DatabaseRelationship, DatabaseScriptAction } from '../api'
 import { columnBindings, completionContext, objectKey, sqlSuggestions } from '../sql/completion'
 import { formatSql } from '../sql/format'
 import { queryFontSizeSpec, useSqlPreferences } from '../sql/preferences'
@@ -26,6 +26,8 @@ import { errorLine } from '../errors'
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() }
 
 export type QueryMetadata = {
+  engine:import('../connections').DatabaseEngine,
+  loadRelationships:() => Promise<DatabaseRelationship[]>
   objects:DatabaseObject[], loadColumns:(object:DatabaseObject) => Promise<DatabaseColumn[]>,
   loadParameters:(object:DatabaseObject) => Promise<DatabaseParameter[]>,
   loadScript:(object:DatabaseObject, action:DatabaseScriptAction) => Promise<string>,
@@ -119,23 +121,24 @@ export default forwardRef<QueryEditorHandle, QueryEditorProps>(function QueryEdi
       monaco.languages.registerCompletionItemProvider('sql', {
         triggerCharacters:['.'],
         async provideCompletionItems(activeModel, position, _context, token) {
-          if (activeModel !== editor.getModel() || latest.current.engine !== 'sqlserver') return { suggestions:[] }
+          const engine = latest.current.engine
+          if (activeModel !== editor.getModel() || engine === 'mixed') return { suggestions:[] }
           const model = activeModel
           const metadata = latest.current.metadata
           const version = model.getVersionId()
-          const context = completionContext(model.getValue(), model.getOffsetAt(position), metadata?.objects ?? [])
+          const context = completionContext(model.getValue(), model.getOffsetAt(position), metadata?.objects ?? [], engine)
           if (context.suppressed) return { suggestions:[] }
           const columns = new Map<string, DatabaseColumn[]>()
           if (metadata) await Promise.all(columnBindings(context).map(async binding => {
             try { columns.set(objectKey(binding.object), await metadata.loadColumns(binding.object)) }
             catch { /* The workspace shows metadata errors; keywords stay available. */ }
           }))
-          if (token.isCancellationRequested || model.isDisposed() || version !== model.getVersionId() || metadata !== latest.current.metadata) return { suggestions:[] }
+          if (token.isCancellationRequested || model.isDisposed() || version !== model.getVersionId() || metadata !== latest.current.metadata || engine !== latest.current.engine) return { suggestions:[] }
           const start = model.getPositionAt(context.start), end = model.getPositionAt(context.end)
           const range = new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column)
           const kinds = monaco.languages.CompletionItemKind
           const kindMap = { keyword:kinds.Keyword, function:kinds.Function, schema:kinds.Module, table:kinds.Class, view:kinds.Interface, scalarFunction:kinds.Function, tableFunction:kinds.Function, procedure:kinds.Method, userDefinedType:kinds.TypeParameter, tableType:kinds.Struct, synonym:kinds.Reference, column:kinds.Field, snippet:kinds.Snippet }
-          return { suggestions:sqlSuggestions(context, metadata?.objects ?? [], columns).map(item => ({
+          return { suggestions:sqlSuggestions(context, metadata?.objects ?? [], columns, engine).map(item => ({
             label:item.label, insertText:item.insertText, detail:item.detail, kind:kindMap[item.kind], range,
             // Bracketed identifiers and schema-qualified labels need to match the typed fragment.
             filterText:`${model.getValue().slice(context.start, model.getOffsetAt(position))}${item.label}`,
