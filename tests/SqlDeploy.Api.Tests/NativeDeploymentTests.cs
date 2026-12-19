@@ -22,6 +22,22 @@ public sealed class NativeDeploymentTests
     public void AtomicScriptsRejectControlStatementsAndImplicitCommits(string engine,string sql)
         => Assert.Throws<InvalidOperationException>(()=>NativeMigrations.ValidateScript(engine,Script(sql),"Up",DryRunMode.None));
 
+    [Theory]
+    [InlineData("CREATE FUNCTION f() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;")]
+    [InlineData("SELECT CASE WHEN 1=1 THEN 1 ELSE 0 END;")]
+    [InlineData("SELECT $abc$COMMIT;$abc$;")]
+    [InlineData("/* outer /* nested */ comment */ SELECT 'COMMIT';")]
+    public void PostgreSqlAtomicAllowsRoutineDefinitionsAndLiterals(string sql)
+        => NativeMigrations.ValidateScript("postgresql",Script(sql),"Up",DryRunMode.TransactionSimulated);
+
+    [Theory]
+    [InlineData("SELECT 1; /* comment */ COMMIT")]
+    [InlineData("SELECT 1; /* nested /* comment */ */ END")]
+    [InlineData("SELECT '$abc$'; COMMIT; SELECT '$abc$'")]
+    [InlineData("SELECT 1; PREPARE TRANSACTION 'name'")]
+    public void PostgreSqlAtomicRejectsOuterControlEvenWithCommentsAndQuotes(string sql)
+        => Assert.Throws<InvalidOperationException>(()=>NativeMigrations.ValidateScript("postgresql",Script(sql),"Up",DryRunMode.None));
+
     [Fact]
     public void ExternalScriptsRequireExplicitExecutionAndPlansUseOneDialect()
     {
