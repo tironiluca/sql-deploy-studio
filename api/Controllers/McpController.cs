@@ -69,25 +69,32 @@ public sealed class McpController : ControllerBase
         {
             if (name == "database.list_targets")
             {
-                var targets = await _db.Targets.Where(t => t.Engine == DatabaseEngines.SqlServer).OrderBy(target => target.Name).ToListAsync();
-                return ToolResult(targets.Select(target => new TargetView(target.Id, target.Name, target.Tags, "********")).ToArray());
+                var targets = await _db.Targets.OrderBy(target => target.Name).ToListAsync();
+                return ToolResult(targets.Select(target => new TargetView(target.Id, target.Name, target.Tags, "********", Engine:target.Engine)).ToArray());
             }
 
             var targetIdText = GetString(arguments, "targetId");
             if (!Guid.TryParse(targetIdText, out var targetId)) return ToolError("targetId must be a registered target GUID.");
             var target = await _db.Targets.FindAsync(targetId);
             if (target is null) return ToolError("Target was not found.");
-            var connection = await _db.ConnectionAsync(target, _crypto);
+            var connection = await _db.EngineConnectionAsync(target, _crypto);
+            try
+            {
 
             object? payload = name switch
             {
-                "database.list_catalog" => await _explorer.GetCatalogAsync(connection),
-                "database.list_relationships" => await _explorer.GetRelationshipsAsync(connection),
-                "database.describe_object" => await DescribeObjectAsync(connection, arguments),
-                "database.query_readonly" => await QueryAsync(connection, arguments),
+                "database.list_catalog" => target.Engine == DatabaseEngines.SqlServer ? await _explorer.GetCatalogAsync(connection) : await NativeCatalog.CatalogAsync(target.Engine, connection, HttpContext.RequestAborted),
+                "database.list_relationships" => target.Engine == DatabaseEngines.SqlServer ? await _explorer.GetRelationshipsAsync(connection) : await NativeCatalog.RelationshipsAsync(target.Engine, connection, HttpContext.RequestAborted),
+                "database.describe_object" => await DescribeObjectAsync(target.Engine, connection, arguments),
+                "database.query_readonly" => await QueryAsync(target.Engine, connection, arguments),
                 _ => null
             };
             return payload is null ? ToolError($"Unknown tool '{name}'.") : ToolResult(payload);
+            }
+            catch (Exception ex) when (target.Engine != DatabaseEngines.SqlServer && ex is not (UnauthorizedAccessException or OperationCanceledException))
+            {
+                return ToolError(NativeCatalog.Failure);
+            }
         }
         catch (ArgumentException exception) { return ToolError(exception.Message); }
         catch (Exception exception) { return ToolError($"Database exploration failed: {exception.Message}"); }
@@ -120,17 +127,22 @@ public sealed class McpController : ControllerBase
         return ToolResult(await SchemaPollingDiagnostics.ReadRunsAsync(_db, ct));
     }
 
-    private async Task<object> DescribeObjectAsync(string connection, JsonElement arguments)
+    private async Task<object> DescribeObjectAsync(string engine, string connection, JsonElement arguments)
     {
         var schema = GetString(arguments, "schema");
         var objectName = GetString(arguments, "name");
         if (!IsObjectName(schema) || !IsObjectName(objectName)) throw new ArgumentException("schema and name are required and may be at most 128 characters.");
-        return await _explorer.GetObjectAsync(connection, schema!, objectName!) ?? throw new ArgumentException("Object was not found.");
+        return (engine == DatabaseEngines.SqlServer
+            ? await _explorer.GetObjectAsync(connection, schema!, objectName!)
+            : await NativeCatalog.ObjectAsync(engine, connection, schema!, objectName!, HttpContext.RequestAborted))
+            ?? throw new ArgumentException("Object was not found.");
     }
 
-    private async Task<object> QueryAsync(string connection, JsonElement arguments)
+    private async Task<object> QueryAsync(string engine, string connection, JsonElement arguments)
     {
         var sql = GetString(arguments, "sql");
+        if (engine != DatabaseEngines.SqlServer)
+            return await NativeQuery.ReadAsync(engine, connection, sql ?? "", HttpContext.RequestAborted);
         if (!ReadOnlySqlGuard.TryValidate(sql, out var error)) throw new ArgumentException(error);
         var query = await _sql.ExecuteQueryAsync(connection, sql!);
         return new QueryResultView(query.Columns, query.Rows.ToArray(), query.Rows.Count, query.Truncated);
@@ -168,8 +180,8 @@ public sealed class McpController : ControllerBase
     private static readonly object[] Tools =
     {
         Tool("database.list_targets", "Lists registered database targets. Connection strings are never returned.", false, false),
-        Tool("database.list_catalog", "Lists user tables, views, procedures, and functions for a registered SQL Server target.", true, false),
-        Tool("database.list_relationships", "Lists explicit foreign-key column relationships for a registered SQL Server target.", true, false),
+        Tool("database.list_catalog", "Lists user tables, views, procedures, and functions for a registered database target.", true, false),
+        Tool("database.list_relationships", "Lists explicit foreign-key column relationships for a registered database target.", true, false),
         Tool("database.describe_object", "Returns a table, view, procedure, or function definition, columns, and parameters.", true, true, "schema", "name"),
         Tool("database.query_readonly", "Runs one guarded read-only SELECT or WITH query and returns all result rows.", true, true, "sql")
     };

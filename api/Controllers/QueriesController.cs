@@ -34,13 +34,14 @@ namespace SqlDeploy.Api.Controllers {
       if (targets.Any(t => t.Engine != engine)) return BadRequest(new { message = "Select connections for a single database engine." });
       var sql = dto.Sql;
       BoundSqlParameter[] parameters = [];
-      if (engine == DatabaseEngines.SqlServer) {
-        try { (sql, parameters) = QuerySqlParameters.Bind(dto.Sql, dto.ParameterDefinitions ?? [], dto.Parameters); }
-        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
-      } else if (dto.Compare || dto.ParameterDefinitions?.Length > 0 || dto.Parameters?.Count > 0) {
-        return BadRequest(new { message = "Compare mode and typed parameters require SQL Server." });
-      }
-      var query = new InteractiveQuery(engine, sql, parameters);
+      try {
+        (sql, parameters) = engine == DatabaseEngines.SqlServer
+          ? QuerySqlParameters.Bind(dto.Sql, dto.ParameterDefinitions ?? [], dto.Parameters)
+          : NativeSql.Bind(engine, dto.Sql, dto.ParameterDefinitions ?? [], dto.Parameters);
+      } catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+      var query = new InteractiveQuery(engine, sql, parameters, dto.Compare);
+      if (engine != DatabaseEngines.SqlServer && dto.Compare && !query.ReadOnly)
+        return BadRequest(new { message = "Use one simple SELECT without comments, locking clauses or custom functions for native comparison." });
       if (dto.Compare && !query.ReadOnly) return BadRequest(new { message = "Compare mode requires a single read-only SELECT statement (a WITH CTE is supported)." });
       if (targets.Count != ids.Length) return NotFound(new { message = "One or more connections are unavailable." });
       var connections = new Dictionary<Guid, string>();

@@ -31,11 +31,11 @@ namespace SqlDeploy.Api.Models {
   public record DatabaseTypeView(string Schema, string Name, string Type, string? BaseType, bool IsNullable);
   public record DatabaseSynonymView(string Schema, string Name, string BaseObjectName);
   public record DatabaseCatalogView(DatabaseTableView[] Tables, DatabaseNamedObjectView[] Views, DatabaseRoutineView[] Routines,
-    DatabaseTypeView[] UserDefinedTypes, DatabaseSynonymView[] Synonyms);
+    DatabaseTypeView[] UserDefinedTypes, DatabaseSynonymView[] Synonyms, string Engine = DatabaseEngines.SqlServer);
   // IsIdentity / IsComputed / IsGeneratedAlways flag columns the database fills in
   // itself, so a generated INSERT must leave them out.
   public record DatabaseColumnView(int Ordinal, string Name, string Type, bool IsNullable, bool IsIdentity = false, bool IsComputed = false, bool IsGeneratedAlways = false);
-  public record DatabaseParameterView(int Ordinal, string? Name, string Type, bool IsOutput);
+  public record DatabaseParameterView(int Ordinal, string? Name, string Type, bool IsOutput, bool IsInputOutput = false);
   public record DatabaseObjectDetailView(string Schema, string Name, string Type, string? Definition, bool DefinitionTruncated, DatabaseColumnView[] Columns, DatabaseParameterView[] Parameters,
     bool UsesAnsiNulls = true, bool UsesQuotedIdentifier = true);
   public record DatabaseObjectScriptView(string Schema, string Name, string Type, string Script);
@@ -80,9 +80,9 @@ namespace SqlDeploy.Api.Models {
   public record SchemaUpdateScriptView(string Script, int ObjectCount, Services.ScriptIssue[]? Issues = null);
 
   public record CreateSchemaSnapshotDto(Guid TargetId, string Environment, string? Description, string[]? ObjectTypes);
-  public record SchemaSnapshotSummaryView(Guid Id, string SourceTargetName, string Environment, string? Description, string[] ObjectTypes, int ObjectCount, string CapturedBy, DateTime CreatedAt);
+  public record SchemaSnapshotSummaryView(Guid Id, string SourceTargetName, string Environment, string? Description, string[] ObjectTypes, int ObjectCount, string CapturedBy, DateTime CreatedAt, string Engine = DatabaseEngines.SqlServer);
   public record SchemaSnapshotObjectSummary(string Key, string Schema, string Name, string Type);
-  public record SchemaSnapshotDetailView(Guid Id, string SourceTargetName, string Environment, string? Description, string[] ObjectTypes, string CapturedBy, DateTime CreatedAt, SchemaSnapshotObjectSummary[] Objects);
+  public record SchemaSnapshotDetailView(Guid Id, string SourceTargetName, string Environment, string? Description, string[] ObjectTypes, string CapturedBy, DateTime CreatedAt, SchemaSnapshotObjectSummary[] Objects, string Engine = DatabaseEngines.SqlServer);
 
   // A clone always targets a new, empty database. Keeping the request to two
   // registered targets means connection strings never have to leave the API.
@@ -105,7 +105,7 @@ namespace SqlDeploy.Api.Models {
   public record MigrationScriptView(string File, string Version, string Content, string Revision,
     string Topic = "", string ReleaseVersion = "", int Step = 0);
   public record UpdateMigrationRequest(string Content, string Revision, Services.MigrationMetadata? Metadata = null);
-  public record AdaptMigrationRequest(string Content, string? FileName = null);
+  public record AdaptMigrationRequest(string Content, string? FileName = null, string Engine = DatabaseEngines.SqlServer);
 
   public record DeploymentSummaryView(Guid Id, DeployMode Mode, string Status, string RequestedBy, DateTime CreatedAt, int TargetCount, string? ToVersion, string? ApprovedBy, DateTime? ScheduledForUtc = null);
   public record DeploymentPreviewTargetView(Guid Id, string Name, string[] Tags, Services.ConnectionContext? ConnectionContext = null);
