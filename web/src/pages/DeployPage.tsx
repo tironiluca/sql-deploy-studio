@@ -1,3 +1,4 @@
+import { engineNames, selectedEngine } from '../connections'
 import ValidationEvidence from '../components/ValidationEvidence'
 import ReleaseArtifact from '../components/ReleaseArtifact'
 import DeploymentPlanView from '../components/DeploymentPlanView'
@@ -135,6 +136,9 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
   const needle = filter.trim().toLowerCase()
   const filtered = targets.filter(t => !needle || [t.name, ...(t.tags || [])].some(value => value.toLowerCase().includes(needle)))
   const selectedTargets = targets.filter(t => selected.includes(t.id))
+  const engine = selectedEngine(selectedTargets)
+  const engineIssue = engine === 'mixed' ? 'Choose connections for a single database engine.'
+    : engine === 'mysql' && mode === 'DryRunTransaction' ? 'Use a compile check or a scratch database for MySQL. Some statements commit implicitly.' : ''
   const hiddenSelected = selectedTargets.filter(t => !filtered.includes(t)).length
   const needsMigrations = mode !== 'Rollback'
   const usingRelease = needsMigrations && source === 'release'
@@ -154,7 +158,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     { id: 'migrations' as const, label: needsMigrations ? 'Migrations' : 'Rollback version', summary: usingRelease ? 'Immutable release' : needsMigrations ? versions.length + ' selected' : toVersion.trim() || 'Choose a version', valid: usingRelease || migrationsValid, panel: 'deploy-migration-step' },
     ...(usingRelease ? [{ id: 'release' as const, label: 'Release', summary: pinnedRelease?.name || 'Choose a release', valid: migrationsValid, panel: 'deploy-release-step' }] : []),
     ...(hasWarnings ? [{ id: 'checks' as const, label: 'Checks', summary: findings.filter(finding => finding.severity !== 'Info').length + ' to review', valid: checksComplete, panel: 'deploy-checks-step' }] : []),
-    { id: 'connections' as const, label: 'Connections', summary: selectedTargets.length + ' selected', valid: !!selectedTargets.length && !targetsLoading && !targetsError, panel: 'deploy-connection-step' },
+    { id: 'connections' as const, label: 'Connections', summary: selectedTargets.length + ' selected', valid: !!selectedTargets.length && !engineIssue && !targetsLoading && !targetsError, panel: 'deploy-connection-step' },
   ]
   const stepIndex = steps.findIndex(item => item.id === step)
   const nextStep = steps[stepIndex + 1]
@@ -186,6 +190,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     if (step === 'checks' && !hasWarnings && !checksLoading) setStep(usingRelease ? 'release' : 'migrations')
   }, [step, hasWarnings, checksLoading, usingRelease])
   const missing = [
+    ...(engineIssue ? [engineIssue] : []),
     ...(!selectedTargets.length ? ['Select at least one connection.'] : []),
     ...(needsMigrations && !versions.length ? ['Select at least one migration.'] : []),
     ...(!needsMigrations && !toVersion.trim() ? ['Enter the version to roll back to.'] : []),
@@ -302,6 +307,8 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
 
           <section id="deploy-connection-step" className="deploy-section" hidden={step !== 'connections'} aria-labelledby="deploy-targets-heading">
             <h3 id="deploy-targets-heading" ref={step === 'connections' ? stepHeadingRef : undefined} tabIndex={-1}>Choose connections</h3>
+            {engine === 'postgresql' && <p className="hint">Use PostgreSQL SQL without GO separators. Compile checks prepare statements on the current schema. Transaction simulation rolls back table changes but may advance sequences.</p>}
+            {engine === 'mysql' && <p className="hint">Use InnoDB and MySQL SQL without GO or DELIMITER. For DDL, add <code>-- +migrate Transaction External</code> above the Up section. Review the recovery plan before applying.</p>}
             <label className="deploy-field" htmlFor="deploy-target-filter">Search connections</label>
             <input id="deploy-target-filter" className="input" placeholder="Search by name or tag…" value={filter} onChange={event => setFilter(event.target.value)} />
             <SelectionActions total={targets.length} filtered={filtered.length} selected={selectedTargets.length} isFiltered={!!needle} disabled={targetsLoading || !!targetsError}
@@ -315,7 +322,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
                 <label key={target.id} className={'deploy-connection ' + (selected.includes(target.id) ? 'is-selected' : '')}>
                   <input type="checkbox" checked={selected.includes(target.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids, target.id])] : ids.filter(id => id !== target.id))} />
                   <span className="deploy-connection-name"><ConnectionLabel name={target.name} context={target.connectionContext}/></span>
-                  <span className="deploy-tags">{(target.tags || []).map(tag => <span key={tag} className="badge">{tag}</span>)}</span>
+                  <span className="deploy-tags">{target.engine && target.engine !== 'sqlserver' && <span className="badge">{engineNames[target.engine]}</span>}{(target.tags || []).map(tag => <span key={tag} className="badge">{tag}</span>)}</span>
                 </label>
               )}</ConnectionGroups>}
             </div>

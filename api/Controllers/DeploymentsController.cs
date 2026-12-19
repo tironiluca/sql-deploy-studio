@@ -149,7 +149,7 @@ namespace SqlDeploy.Api.Controllers {
       var plan = d.PlanId is {} planId ? DeploymentPlanner.ValidateBinding(await DeploymentPlanner.GetAsync(_db,planId),d) : null;
       if(_db.ActiveWorkspace is not null && (await EnvironmentVisibility.TargetsAsync(_db,d.TargetIds,WorkspacePermission.Approve,plan)).Count==0 && d.TargetIds.Length>0)return Forbid();
       var migrations = d.ReleaseId.HasValue ? await ReleaseService.MigrationsAsync(_db, d) : _migrationParser.Load(_migrationsPath);
-      if(plan is not null)migrations=migrations.Select(m=>m with {UpSql=TypedSqlParameters.RenderIdentifiers(m.UpSql,plan.Identifiers),DownSql=TypedSqlParameters.RenderIdentifiers(m.DownSql,plan.Identifiers)}).ToArray();
+      if(plan is not null)migrations=DeploymentPlanner.RenderMigrations(migrations,targets,plan);
       var frozenFindings = d.ReleaseId.HasValue ? ReleaseService.Read(await ReleaseService.GetAsync(_db, d.ReleaseId.Value), d.ReleaseSha256).Migrations.ToDictionary(m => m.Migration.Version) : null;
       var selectedVersions = d.Versions.Length == 0
         ? migrations
@@ -184,7 +184,7 @@ namespace SqlDeploy.Api.Controllers {
         return BadRequest(new { message = "Use a shared project workspace for changes that need independent approval." });
       ProfileBinding[] bindings = [];
       if (_db.ActiveWorkspace is not null) {
-        try { bindings = await _db.BindProfilesAsync(targetIds, req.Mode != DeployMode.DryRunCompile, req.ProfileSelections); }
+        try { bindings = await _db.BindProfilesAsync(targetIds, req.Mode != DeployMode.DryRunCompile, req.ProfileSelections, allowNative:true); }
         catch (UnauthorizedAccessException) { return NotFound(new { message = "One or more connections are unavailable." }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
       }

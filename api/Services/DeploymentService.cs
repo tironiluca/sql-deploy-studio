@@ -94,7 +94,7 @@ namespace SqlDeploy.Api.Services {
       await using var db = await _dbFactory.CreateDbContextAsync(ct);
       var deployment = await db.Deployments.AsNoTracking().SingleAsync(d => d.Id == attempt.DeploymentId, ct);
       await ExecutionAccess.ApplyAsync(db, deployment.WorkspaceId, deployment.ActorUserId, WorkspacePermission.Deploy);
-      var targets = await ExecutionAccess.TargetsAsync(db, deployment.TargetIds, deployment.ProfileBindingsJson, deployment.Mode != DeployMode.DryRunCompile,_crypto);
+      var targets = await ExecutionAccess.TargetsAsync(db, deployment.TargetIds, deployment.ProfileBindingsJson, deployment.Mode != DeployMode.DryRunCompile,_crypto,allowNative:true);
       ct.ThrowIfCancellationRequested();
       IReadOnlyList<Migration> migrations;
       PlanDocument? plan=null;
@@ -104,7 +104,7 @@ namespace SqlDeploy.Api.Services {
         if(deployment.PlanId is {} planId) {
           plan=DeploymentPlanner.ValidateBinding(await DeploymentPlanner.GetAsync(db,planId),deployment);
           await EnvironmentPolicies.ValidateExecutionAsync(db,deployment,plan,DateTimeOffset.UtcNow,ct);
-          migrations=migrations.Select(m=>m with {UpSql=TypedSqlParameters.RenderIdentifiers(m.UpSql,plan.Identifiers),DownSql=TypedSqlParameters.RenderIdentifiers(m.DownSql,plan.Identifiers)}).ToArray();
+          migrations=DeploymentPlanner.RenderMigrations(migrations,targets,plan);
         } else if(db.ActiveWorkspace is not null)throw new InvalidOperationException("This request predates reviewed plans. Create a new plan and approval.");
       } catch (InvalidOperationException exception) {
         // Artifact validation happens before any target SQL or step starts.
@@ -142,7 +142,7 @@ namespace SqlDeploy.Api.Services {
         if(plan is null || notificationResource?.WorkspaceId is null)return;
         await using var accessDb=await _dbFactory.CreateDbContextAsync(ct);
         await ExecutionAccess.ApplyAsync(accessDb,notificationResource.WorkspaceId,notificationResource.ActorUserId,WorkspacePermission.Deploy);
-        await ExecutionAccess.TargetsAsync(accessDb,notificationResource.TargetIds,notificationResource.ProfileBindingsJson,mode!=DeployMode.DryRunCompile,_crypto);
+        await ExecutionAccess.TargetsAsync(accessDb,notificationResource.TargetIds,notificationResource.ProfileBindingsJson,mode!=DeployMode.DryRunCompile,_crypto,allowNative:true);
         await EnvironmentPolicies.ValidateExecutionAsync(accessDb,notificationResource,plan,DateTimeOffset.UtcNow,ct);
       }
       using var throttle = new SemaphoreSlim(_maxConcurrentTargets);
@@ -162,7 +162,13 @@ namespace SqlDeploy.Api.Services {
             var observer = journal.Observe(deploymentId, attemptId, t) with {Plan=plan?.Targets.Single(target=>target.TargetId==t.Id),Parameters=plan?.Parameters,BeforeStep=()=>BeforeStep(t),
               BeforeExecution=plan is null?null:(connection,transaction,token)=>_validation.RunAsync(notificationResource!,attemptId,t,plan,"Pre",connection,transaction,token),
               AfterExecution=plan is null?null:(connection,transaction,token)=>_validation.RunAsync(notificationResource!,attemptId,t,plan,"Post",connection,transaction,token)};
-            switch (mode) {
+            if (t.Engine != DatabaseEngines.SqlServer)
+            {
+              if (plan is null) throw new InvalidOperationException("Native deployments require a reviewed plan.");
+              await _runner.RunNativeAsync(t.Engine,conn,all,mode,versions,requestedBy,observer,publishSqlOutput,
+                (phase,connection,transaction,token) => _validation.RunNativeAsync(notificationResource!,attemptId,t,plan,phase,connection,transaction,token),ct);
+            }
+            else switch (mode) {
               case DeployMode.Apply: await _runner.RunUpAsync(conn, all, versions, DryRunMode.None, requestedBy, publishSqlOutput, null, ct, observer); break;
               case DeployMode.DryRunCompile: await _runner.RunUpAsync(conn, all, versions, DryRunMode.CompileOnly, requestedBy, publishSqlOutput, null, ct, observer); break;
               case DeployMode.DryRunTransaction: await _runner.RunUpAsync(conn, all, versions, DryRunMode.TransactionSimulated, requestedBy, publishSqlOutput, null, ct, observer); break;

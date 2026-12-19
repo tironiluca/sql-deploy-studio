@@ -42,7 +42,7 @@ namespace SqlDeploy.Api.Controllers {
         return BadRequest(new { message = "Use a shared project workspace for changes that need independent approval." });
       ProfileBinding[] bindings = [];
       if (_db.ActiveWorkspace is not null) {
-        try { bindings = await _db.BindProfilesAsync(req.Stages.SelectMany(s => s.TargetIds).Distinct().ToArray(), req.Mode != DeployMode.DryRunCompile, req.ProfileSelections); }
+        try { bindings = await _db.BindProfilesAsync(req.Stages.SelectMany(s => s.TargetIds).Distinct().ToArray(), req.Mode != DeployMode.DryRunCompile, req.ProfileSelections, allowNative:true); }
         catch (UnauthorizedAccessException) { return NotFound(new { message = "One or more connections are unavailable." }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
       }
