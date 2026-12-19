@@ -75,7 +75,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     if (!isActive) return
     let active = true
     setTargetsLoading(true); setTargetsError('')
-    api.listSqlServerTargets().then(list => {
+    api.listTargets().then(list => {
       if (!active) return
       setTargets(list)
       setSelected(ids => ids.filter(id => list.some(t => t.id === id)))
@@ -101,7 +101,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     setMigrationsReady(false)
     setMigrationsReload(value => value + 1)
     setStep('migrations'); setVisitedSteps(current => [...new Set<Step>([...current, 'migrations'])])
-    setPreselectNotice(`Selected ${preselect.versions.join(', ')} for this deployment. Consider testing it with "Test in a transaction" before requesting approval.`)
+    setPreselectNotice(`Selected ${preselect.versions.join(', ')} for this deployment. Consider a compile check or transaction simulation (where supported) before requesting approval.`)
   }, [preselect?.nonce])
 
   // Read persisted logs, including output produced before the create response.
@@ -357,7 +357,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
             {privateApproval
               ? <PrivateWorkspaceNotice id="deploy-private-workspace" workspaceName={workspaceName} operation={modeInfo.label} projects={deployProjects}
                   onSwitchWorkspace={selectWorkspace} onOpenConnections={onOpenConnections}
-                  onUseDryRun={() => { setMode('DryRunTransaction'); setSubmitError('') }} />
+                  onUseDryRun={() => { setMode(engine === 'mysql' ? 'DryRunCompile' : 'DryRunTransaction'); setSubmitError('') }} />
               : <p className={'deploy-notice ' + (needsApproval ? 'requires-approval' : '')}>{needsApproval ? 'This request waits for approval before changing any database.' : 'This dry run starts immediately and does not save migration changes.'}</p>}
             {step === 'connections' && !!missing.length && <ul className="hint deploy-checklist" id="deploy-requirements">{missing.map(message => <li key={message}>{message}</li>)}</ul>}
             {step !== 'connections' && !privateApproval && <p className="hint">Complete the setup steps to submit your request.</p>}
