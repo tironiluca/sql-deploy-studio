@@ -134,7 +134,7 @@ internal static class NativeSchema
             ct.ThrowIfCancellationRequested();
             var type = kind switch { "table" => "Table", "view" => "View", "procedure" => "StoredProcedure", _ => "Function" };
             if (!scope.Contains(type)) continue;
-            if (type == "Table" && (!pg || schema == "public") && name is "__schema_migrations" or "__schema_migration_steps") continue;
+            if (type == "Table" && (!pg || schema == "public") && name is "__schema_migrations" or "__schema_migration_steps" or "__sql_deploy_backfills" or "__sql_deploy_sandbox") continue;
             var ddl = await NativeCatalog.DefinitionAsync(engine, connection, schema, name, kind, ct);
             Add(pg ? schema : "", name, type, ddl);
         }

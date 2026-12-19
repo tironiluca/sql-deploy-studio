@@ -33,7 +33,7 @@ public sealed class NativeSchemaTests
             new(true,true,true,true,"dbo",true));
         Assert.Contains(result, o => o.Key == first.Key && o.Status == "Different");
         Assert.Contains(result, o => o.Key == second.Key && o.Status == "SourceOnly");
-        Assert.Throws<InvalidOperationException>(() => SchemaCompareService.Compare(objects, Objects(Table("mysql", "orders"))));
+        Assert.Throws<InvalidOperationException>(() => SchemaCompareService.Compare(objects, Objects(Table("mysql", "orders")), null));
         Assert.Throws<InvalidOperationException>(() => NativeSchema.Types("mysql", ["Sequence"]));
     }
 

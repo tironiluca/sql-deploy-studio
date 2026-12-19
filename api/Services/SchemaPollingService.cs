@@ -368,6 +368,8 @@ public sealed class SchemaPollingWorker : BackgroundService
                                 ? new SchemaStructure(1, o.Columns, null, null, null, null) : null;
                         return new TrackedSchemaObject(o.Key, SchemaPollingFiles.FileName(o.Key), hash, script, structure, o.Engine is null or DatabaseEngines.SqlServer ? options.Comparison : null);
                     }).ToArray();
+                    if (tracked.Select(o => o.File).Distinct(StringComparer.OrdinalIgnoreCase).Count() != tracked.Length)
+                        throw new InvalidOperationException("Schema object file names collide on a portable file system. Narrow the capture scope or rename conflicting objects.");
                     run.CaptureJson = JsonSerializer.Serialize(tracked);
                     run.ObjectCount = tracked.Length;
                     run.Status = "Pending";

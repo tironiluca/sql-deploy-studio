@@ -12,6 +12,7 @@ internal static class SchemaPollingScripting
 
     internal static SchemaSnapshotObject Prepare(SchemaSnapshotObject item, SchemaPollingOptions options)
     {
+        if (item.Engine is not (null or DatabaseEngines.SqlServer)) return item;
         if (item.Type is not ("Table" or "TableType") || item.Columns is null) return item;
         if (item.Type == "Table" && (item.Keys is null || item.Checks is null || item.ForeignKeys is null || item.Indexes is null)) return item;
         var columns = item.Columns.Select(column =>

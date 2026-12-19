@@ -63,6 +63,8 @@ public static class SchemaMigrationDraftBuilder
             }
         }
         var down = SchemaCompareService.BuildUpdateScriptWithIssues(destination, migrated, downKeys, includeDrops: true, options, overrides);
+        if (NativeSchemaScripts.IsNative(source, destination) && down.Issues.Any(i => i.Severity == "Blocked"))
+            throw new InvalidOperationException("The selected changes cannot safely generate a native Down migration. Review and author the reverse SQL manually.");
         var downScript = down.Script;
 
         var warnings = new List<string>();

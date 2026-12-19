@@ -22,7 +22,7 @@ public static class DriftPolicies
     public static DriftDefinition Read(DriftPolicy policy)=>Hash(policy)==policy.Revision?JsonSerializer.Deserialize<DriftDefinition>(policy.DefinitionJson)!:throw new InvalidOperationException("The drift policy hash changed.");
     public static void Validate(SaveDriftPolicy request,SchemaSnapshot baseline) {
         var definition=request.Definition;
-        var types=baseline.ObjectTypes.Length==0?SchemaCompareService.SupportedObjectTypes:baseline.ObjectTypes;
+        var types=NativeSchema.Types(baseline.Engine,baseline.ObjectTypes);
         if(string.IsNullOrWhiteSpace(request.Name) || request.Name.Length>100 || request.Environment is null || request.Environment.Length>100 || definition is null
             || definition.TargetIds is not {Length:>0 and <=100} || definition.TargetIds.Contains(Guid.Empty) || definition.TargetIds.Distinct().Count()!=definition.TargetIds.Length
             || definition.ObjectTypes is not {Length:>0 and <=10} || definition.ObjectTypes.Any(t=>!SchemaCompareService.SupportedObjectTypes.Contains(t) || !types.Contains(t))

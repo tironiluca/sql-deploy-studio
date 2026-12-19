@@ -33,7 +33,7 @@ public sealed class SchemaDriftService
     {
         // The baseline defines what "complete" means: capturing a connection with
         // more object types than the snapshot holds would report them all as extra.
-        var snapshotTypes = snapshot.ObjectTypes.Length > 0 ? snapshot.ObjectTypes : SchemaCompareService.SupportedObjectTypes.ToArray();
+        var snapshotTypes = NativeSchema.Types(snapshot.Engine, snapshot.ObjectTypes);
         var types = requestedTypes?.Where(t => snapshotTypes.Contains(t, StringComparer.OrdinalIgnoreCase)).ToArray() is { Length: > 0 } subset ? subset : snapshotTypes;
         var typeSet = types.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
