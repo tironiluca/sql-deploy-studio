@@ -49,6 +49,20 @@ public sealed class NativeExplorerTests
         Assert.Equal(allowed,NativeSql.IsSelect(sql));
 
     [Theory]
+    [InlineData("postgresql","\"orders\"")]
+    [InlineData("mysql","`orders`")]
+    public void IdentifierSubstitutionOnlyAcceptsUnquotedIdentifiers(string engine, string quoted)
+    {
+        var names = new Dictionary<string,string> { ["table"] = "orders" };
+        Assert.Equal($"SELECT * FROM {quoted} WHERE name='sample'", NativeSql.RenderIdentifiers(engine,
+            "SELECT * FROM {{table}} WHERE name='sample'", names));
+        Assert.Throws<InvalidOperationException>(() => NativeSql.RenderIdentifiers(engine, "SELECT '{{table}}'", names));
+        Assert.Throws<InvalidOperationException>(() => NativeSql.RenderIdentifiers(engine, "SELECT 1 /* {{table}} */", names));
+        if (engine == "postgresql")
+            Assert.Throws<InvalidOperationException>(() => NativeSql.RenderIdentifiers(engine, "SELECT $$ {{table}} $$", names));
+    }
+
+    [Theory]
     [InlineData("postgresql","SQLDEPLOY_TEST_POSTGRES_CONNECTION")]
     [InlineData("mysql","SQLDEPLOY_TEST_MYSQL_CONNECTION")]
     public async Task NativeCatalogRelationshipsScriptsAndParameters(string engine,string variable)

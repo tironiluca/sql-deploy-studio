@@ -76,14 +76,27 @@ internal static class NativeSql
     {
         // Only a single, portable identifier per placeholder. Value parameters
         // are always sent through the provider and never interpolated here.
-        var rendered = Regex.Replace(sql, @"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}", match =>
+        if (!sql.Contains("{{") && !sql.Contains("}}")) return sql;
+        // Never substitute in a literal, delimited identifier, or comment.
+        // SQL modes can disagree about backslash escaping, so reject ambiguous
+        // scripts containing identifier placeholders and backward slashes.
+        if (sql.Contains('\\')) throw new InvalidOperationException("Identifier placeholders cannot be combined with backslash escapes.");
+        var pattern = engine == DatabaseEngines.PostgreSql
+            ? @"(?<quoted>--[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'|""(?:""""|[^""])*""|(?<tag>\$(?:[a-zA-Z_][a-zA-Z_0-9]*)?\$)[\s\S]*?\k<tag>)|\{\{(?<name>[A-Za-z_][A-Za-z0-9_]*)\}\}"
+            : @"(?<quoted>--[^\r\n]*|\#[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'|""(?:""""|[^""])*""|`(?:``|[^`])*`)|\{\{(?<name>[A-Za-z_][A-Za-z0-9_]*)\}\}";
+        // Nested PG comments can make a regular token boundary ambiguous.
+        // Fail closed rather than substitute an apparent code token within one.
+        if (engine == DatabaseEngines.PostgreSql && Regex.IsMatch(sql, @"/\*(?:(?!\*/)[\s\S])*?/\*"))
+            throw new InvalidOperationException("Identifier placeholders cannot be combined with nested comments.");
+        var rendered = Regex.Replace(sql, pattern, match =>
         {
-            if (!identifiers.TryGetValue(match.Groups[1].Value, out var value)
+            if (match.Groups["quoted"].Success) return match.Value;
+            if (!identifiers.TryGetValue(match.Groups["name"].Value, out var value)
                 || !Regex.IsMatch(value, @"^[A-Za-z_][A-Za-z0-9_]{0,62}\z"))
                 throw new InvalidOperationException("Use one identifier of up to 63 ASCII letters, digits and underscores.");
             return Quote(engine, value);
         });
-        if (rendered.Contains("{{") || rendered.Contains("}}")) throw new InvalidOperationException("Unresolved identifier placeholder.");
+        if (rendered.Contains("{{") || rendered.Contains("}}")) throw new InvalidOperationException("Use identifier placeholders only as unquoted SQL identifiers.");
         return rendered;
     }
 
