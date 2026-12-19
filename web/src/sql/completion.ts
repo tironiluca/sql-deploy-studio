@@ -12,7 +12,12 @@ export const qualifiedName = (object:DatabaseObject) => `${quoteIdentifier(objec
 const keywords = 'SELECT FROM WHERE JOIN INNER LEFT RIGHT FULL OUTER CROSS ON AS AND OR NOT NULL IS IN EXISTS BETWEEN LIKE DISTINCT TOP ORDER BY GROUP HAVING ASC DESC UNION ALL EXCEPT INTERSECT CASE WHEN THEN ELSE END WITH OFFSET FETCH NEXT ROWS ONLY OVER PARTITION'.split(' ')
 const functions = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'GETDATE', 'COALESCE', 'ISNULL', 'CAST', 'CONVERT', 'DATEADD', 'DATEDIFF', 'LEN', 'LOWER', 'UPPER', 'TRIM', 'STRING_AGG', 'ROW_NUMBER']
 type Token = { text:string, name:string, start:number, end:number, depth:number, kind:'word'|'identifier'|'symbol'|'ignored', closed?:boolean }
-const equal = (a:string, b:string) => a.toLocaleLowerCase() === b.toLocaleLowerCase()
+// Preserve catalog spelling in native engines. In PostgreSQL only unquoted
+// identifiers are folded to lower case; quoted identifiers denote exact names.
+// MySQL table-name sensitivity depends on the server, so don't auto-bind a
+// differently spelled table (especially when scripting writes from results).
+const equal = (a:string, b:string, engine:DatabaseEngine = 'sqlserver') => engine === 'sqlserver' ? a.toLocaleLowerCase() === b.toLocaleLowerCase() : a === b
+const tokenName = (token:Token, engine:DatabaseEngine) => engine === 'postgresql' && token.kind === 'word' ? token.name.toLowerCase() : token.name
 
 // A tolerant lexer for unfinished statements, not a SQL validator. Preserve
 // offsets and quoted identifiers, and never inspect SQL inside strings/comments.
@@ -90,7 +95,7 @@ export function completionContext(sql:string, offset:number, objects:DatabaseObj
   const qualifier:string[] = []
   let q = before.length - 1
   while (q >= 1 && before[q].text === '.' && ['word', 'identifier'].includes(before[q - 1].kind)) {
-    qualifier.unshift(before[q - 1].name); q -= 2
+    qualifier.unshift(tokenName(before[q - 1], engine)); q -= 2
   }
   const relation = /^(FROM|JOIN|APPLY)$/i.test(before[q]?.text ?? '')
   const bindings:Binding[] = []
@@ -99,13 +104,13 @@ export function completionContext(sql:string, offset:number, objects:DatabaseObj
     let j = i + 1
     const parts:string[] = []
     while (tokens[j] && ['word', 'identifier'].includes(tokens[j].kind)) {
-      parts.push(tokens[j++].name)
+      parts.push(tokenName(tokens[j++], engine))
       if (tokens[j]?.text !== '.') break
       j++
     }
     // Cross-database references must not borrow metadata from this database.
     if (!parts.length || parts.length > 2) continue
-    const matches = objects.filter(o => ['table', 'view', 'tableFunction', 'synonym'].includes(o.type) && equal(o.name, parts.at(-1)!) && (parts.length === 1 || equal(o.schema, parts[0])))
+    const matches = objects.filter(o => ['table', 'view', 'tableFunction', 'synonym'].includes(o.type) && equal(o.name, parts.at(-1)!, engine) && (parts.length === 1 || equal(o.schema, parts[0], engine)))
     const object = matches.length === 1 ? matches[0] : undefined
     if (!object) continue
     if (object.type === 'tableFunction' && tokens[j]?.text === '(') {
@@ -115,7 +120,7 @@ export function completionContext(sql:string, offset:number, objects:DatabaseObj
     }
     if (/^AS$/i.test(tokens[j]?.text ?? '')) j++
     const aliasToken = tokens[j]
-    const alias = aliasToken && (aliasToken.kind === 'identifier' || (aliasToken.kind === 'word' && !keywords.includes(aliasToken.text.toUpperCase()) && !['LIMIT', 'RETURNING', 'USING', 'GO', 'OPTION', 'PIVOT', 'UNPIVOT', 'APPLY'].includes(aliasToken.text.toUpperCase()))) ? aliasToken.name : undefined
+    const alias = aliasToken && (aliasToken.kind === 'identifier' || (aliasToken.kind === 'word' && !keywords.includes(aliasToken.text.toUpperCase()) && !['LIMIT', 'RETURNING', 'USING', 'GO', 'OPTION', 'PIVOT', 'UNPIVOT', 'APPLY'].includes(aliasToken.text.toUpperCase()))) ? tokenName(aliasToken, engine) : undefined
     bindings.push({ object, alias })
   }
   return { start, end, prefix, qualifier, bindings, relation, suppressed }
@@ -127,8 +132,8 @@ export function columnBindings(context:CompletionContext):Binding[] {
   const q = context.qualifier
   if (!q.length) return context.bindings
   return context.bindings.filter(b => q.length === 1
-    ? equal(b.alias ?? b.object.name, q[0])
-    : q.length === 2 && !b.alias && equal(b.object.schema, q[0]) && equal(b.object.name, q[1]))
+    ? equal(b.alias ?? b.object.name, q[0], b.object.engine)
+    : q.length === 2 && !b.alias && equal(b.object.schema, q[0], b.object.engine) && equal(b.object.name, q[1], b.object.engine))
 }
 export function sqlSuggestions(context:CompletionContext, objects:DatabaseObject[], columns:Map<string, DatabaseColumn[]>, engine:DatabaseEngine = objects[0]?.engine ?? 'sqlserver'):SqlSuggestion[] {
   if (context.suppressed) return []
@@ -138,13 +143,13 @@ export function sqlSuggestions(context:CompletionContext, objects:DatabaseObject
   const candidates = bindings.flatMap(binding => (columns.get(objectKey(binding.object)) ?? []).map(column => ({ binding, column })))
   const columnCounts = new Map<string,number>()
   for (const { column } of candidates) {
-    const name = column.name.toLocaleLowerCase()
+    const name = engine === 'sqlserver' ? column.name.toLocaleLowerCase() : column.name
     columnCounts.set(name,(columnCounts.get(name) ?? 0) + 1)
   }
   for (const { binding, column } of candidates) {
     const qualifier = binding.alias ?? binding.object.name
-    const ambiguous = !q.length && (columnCounts.get(column.name.toLocaleLowerCase()) ?? 0) > 1
-    if (ambiguous && bindings.some(other => other !== binding && equal(other.alias ?? other.object.name, qualifier))) continue
+    const ambiguous = !q.length && (columnCounts.get(engine === 'sqlserver' ? column.name.toLocaleLowerCase() : column.name) ?? 0) > 1
+    if (ambiguous && bindings.some(other => other !== binding && equal(other.alias ?? other.object.name, qualifier, engine))) continue
     suggestions.push({
       label:column.name,
       insertText:ambiguous ? `${quoteIdentifier(qualifier, engine)}.${quoteIdentifier(column.name, engine)}` : quoteIdentifier(column.name, engine),
@@ -153,7 +158,7 @@ export function sqlSuggestions(context:CompletionContext, objects:DatabaseObject
     })
   }
   if (!q.length || (q.length === 1 && (!bindings.length || context.relation))) {
-    for (const object of objects.filter(o => !q.length || equal(o.schema, q[0]))) {
+    for (const object of objects.filter(o => !q.length || equal(o.schema, q[0], engine))) {
       if (context.relation && !['table', 'view', 'tableFunction', 'synonym'].includes(object.type)) continue
       const callable = object.type === 'scalarFunction' || object.type === 'tableFunction'
       const name = q.length ? quoteIdentifier(object.name, engine) : qualifiedName(object)

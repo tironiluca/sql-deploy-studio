@@ -105,3 +105,10 @@ test('native comparison scripts use baseline dialect for identity inserts, chang
     }
   }
 })
+
+test('native comparison scripts require exact column names for the row key', () => {
+  const cols = ['id', 'Name', 'Active']
+  const result = build([[1, 'old', true]], [[1, 'new', false]], { object:{ ...labels.object, engine:'postgresql' }, keyColumns:[comparisonColumns(cols, cols)[0].id] }, cols)
+  assert.equal(result.script, '')
+  assert.match(result.error!, /Key column id cannot be used/)
+})

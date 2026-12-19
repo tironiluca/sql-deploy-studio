@@ -75,3 +75,11 @@ test('native INSERTs retain writable timestamps and escape text and binary per d
   assert.equal(sqlLiteral('AQID/w==', 'bytea', 'postgresql'), "decode('010203ff', 'hex')")
   assert.equal(sqlLiteral("a\\'b", 'text', 'postgresql'), "E'a\\\\''b'")
 })
+
+test('native result exports do not silently map case-mismatched names', () => {
+  for (const engine of ['postgresql', 'mysql'] as const) {
+    const result = build(['displayname'], [['not DisplayName']], { object:{ ...users, engine } })
+    assert.equal(result.script, '')
+    assert.match(result.skipped[0].reason, /not a column/)
+  }
+})

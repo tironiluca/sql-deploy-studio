@@ -27,7 +27,7 @@ export function buildUpdateScript(options:{ object:DatabaseObject, baselineName:
   const used = new Set<string>()
   const mapped:MappedColumn[] = diff.columns.map((item, index) => {
     const base = { index, id:item.id, label:item.name || `Column ${index + 1}`, left:item.left, right:item.right }
-    const column = tableColumns.find(c => c.name === item.name) ?? tableColumns.find(c => sameName(c.name, item.name))
+    const column = tableColumns.find(c => c.name === item.name) ?? (engine === 'sqlserver' ? tableColumns.find(c => sameName(c.name, item.name)) : undefined)
     if (!column) return { ...base, problem:`not a column of ${object.schema}.${object.name}` }
     if (used.has(column.name)) return { ...base, column, problem:'duplicate column name' }
     used.add(column.name)

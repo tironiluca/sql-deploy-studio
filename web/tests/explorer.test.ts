@@ -222,3 +222,14 @@ test('relationship queries keep composite foreign keys together by source table'
   assert.match(relationshipQuery(groups[1], 'mysql'), /FROM `sales`\.`returns` AS src/)
   assert.match(relationshipQuery(groups[0], 'sqlserver'), /^SELECT TOP \(1000\)/)
 })
+
+test('PostgreSQL binding folds only unquoted names and preserves quoted case', () => {
+  const lower = { ...orders, schema:'public', name:'orders', engine:'postgresql' as const }
+  const upper = { ...lower, name:'Orders' }
+  const bindings = (sql:string) => completionContext(sql, 0, [lower, upper]).bindings.map(binding => binding.object.name)
+  assert.deepEqual(bindings('SELECT * FROM public.Orders'), ['orders'])
+  assert.deepEqual(bindings('SELECT * FROM public."Orders"'), ['Orders'])
+  assert.deepEqual(bindings('SELECT * FROM public."ORDERS"'), [])
+  const sql = 'SELECT A. FROM public.orders A'
+  assert.equal(columnBindings(completionContext(sql, sql.indexOf('.') + 1, [lower, upper]))[0].object.name, 'orders')
+})

@@ -80,7 +80,7 @@ export function buildInsertScript(options:{ object:DatabaseObject, targetName:st
   const inserted:{ index:number, column:DatabaseColumn }[] = []
   let matched = 0
   resultColumns.forEach((name, index) => {
-    const column = tableColumns.find(c => c.name === name) ?? tableColumns.find(c => sameName(c.name, name))
+    const column = tableColumns.find(c => c.name === name) ?? ((!object.engine || object.engine === 'sqlserver') ? tableColumns.find(c => sameName(c.name, name)) : undefined)
     if (!column) { skipped.push({ name:name || `Column ${index + 1}`, reason:`not a column of ${object.schema}.${object.name}` }); return }
     matched++
     if (used.has(column.name)) { skipped.push({ name:column.name, reason:'duplicate column name' }); return }
