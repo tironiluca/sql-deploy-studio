@@ -42,11 +42,21 @@ public sealed class NativeReferenceDataTests
         var parent="ref_parent_"+Guid.NewGuid().ToString("N");
         var child="ref_child_"+Guid.NewGuid().ToString("N");
         var view="ref_view_"+Guid.NewGuid().ToString("N");
+        var otherParent=parent+"_other";
+        var otherChild=child+"_other";
+        var sharedForeignKey="ref_fk_"+Guid.NewGuid().ToString("N");
         var identity=pg?"GENERATED ALWAYS AS IDENTITY":"AUTO_INCREMENT";
         try
         {
             await db.ExecuteAsync($"CREATE TABLE {parent}(id INT {identity} PRIMARY KEY,label VARCHAR(60),cost DECIMAL(10,2));");
-            await db.ExecuteAsync($"CREATE TABLE {child}(seq INT NOT NULL,pid INT NOT NULL, PRIMARY KEY(seq,pid), FOREIGN KEY(pid) REFERENCES {parent}(id));");
+            await db.ExecuteAsync($"CREATE TABLE {child}(seq INT NOT NULL,pid INT NOT NULL, PRIMARY KEY(seq,pid), CONSTRAINT {sharedForeignKey} FOREIGN KEY(pid) REFERENCES {parent}(id));");
+            if (pg)
+            {
+                // PostgreSQL permits the same constraint name on separate tables
+                // in one schema. Graph joins must use object OIDs instead of names.
+                await db.ExecuteAsync($"CREATE TABLE {otherParent}(id int PRIMARY KEY);");
+                await db.ExecuteAsync($"CREATE TABLE {otherChild}(id int PRIMARY KEY,pid int,CONSTRAINT {sharedForeignKey} FOREIGN KEY(pid) REFERENCES {otherParent}(id));");
+            }
             await db.ExecuteAsync($"CREATE VIEW {view} AS SELECT id FROM {parent};");
             await db.ExecuteAsync($"INSERT INTO {parent}(label,cost) VALUES('before',0.10);");
             var tables=await ReferenceDataService.CatalogAsync(value,default,engine);
@@ -79,6 +89,7 @@ public sealed class NativeReferenceDataTests
             var actualSchema=pg?"public":db.Database;
             var graph=ImpactGraphs.Build(impact.Catalog,[$"Table|{actualSchema}|{parent}"],1,"UsedBy");
             Assert.Contains(graph.Edges,e=>e.Kind=="ForeignKey" && e.From==$"Table|{actualSchema}|{child}");
+            Assert.DoesNotContain(graph.Edges,e=>e.From==$"Table|{actualSchema}|{otherChild}" && e.To==$"Table|{actualSchema}|{parent}");
             Assert.Contains(graph.Edges,e=>e.Kind=="View" && e.From==$"View|{actualSchema}|{view}");
             Assert.Contains(graph.Nodes,n=>n.Name==parent && n.AllocatedBytes.HasValue);
         }
@@ -86,6 +97,7 @@ public sealed class NativeReferenceDataTests
         {
             await db.ExecuteAsync("ROLLBACK;");
             await db.ExecuteAsync($"DROP VIEW IF EXISTS {view}; DROP TABLE IF EXISTS {child}; DROP TABLE IF EXISTS {parent};");
+            if (pg) await db.ExecuteAsync($"DROP TABLE IF EXISTS {otherChild}; DROP TABLE IF EXISTS {otherParent};");
         }
     }
 }
