@@ -23,20 +23,26 @@ public sealed class CloneJobsController(AppDbContext db,CryptoService crypto) : 
             if(expires<DateTime.UtcNow.AddMinutes(10) || expires>DateTime.UtcNow.AddDays(30))return BadRequest(new{message="Sandbox expiry must be between 10 minutes and 30 days."});
             var submission=await ApiIdempotency.BeginAsync(db,HttpContext,"clone-jobs",request);
             if(submission.ReplayId is {} previous)return await Get(previous);
-            var sourceBinding=await db.BindProfilesAsync([request.SourceTargetId],false,request.ProfileSelections);
-            var destinationBinding=await db.BindProfilesAsync([request.DestinationTargetId],true,request.ProfileSelections);
+            var sourceBinding=await db.BindProfilesAsync([request.SourceTargetId],false,request.ProfileSelections,allowNative:true);
+            var destinationBinding=await db.BindProfilesAsync([request.DestinationTargetId],true,request.ProfileSelections,allowNative:true);
             var source=await db.Targets.SingleAsync(t=>t.Id==request.SourceTargetId,ct);var destination=await db.Targets.SingleAsync(t=>t.Id==request.DestinationTargetId,ct);
+            if (source.Engine != destination.Engine) return BadRequest(new { message = "Select the same database engine for both connections." });
             await db.RequireEnvironmentAsync(destination,WorkspacePermission.ManageConnections);
-            var sourceConnection=await db.ConnectionAsync(source,crypto,profileId:sourceBinding.Single().ProfileId);
-            var destinationConnection=await db.ConnectionAsync(destination,crypto,"Write",profileId:destinationBinding.Single().ProfileId);
-            var sourceIdentity=await SandboxAccess.IdentityAsync(sourceConnection,ct);var destinationIdentity=await SandboxAccess.IdentityAsync(destinationConnection,ct);
+            var sourceConnection=await db.EngineConnectionAsync(source,crypto,profileId:sourceBinding.Single().ProfileId);
+            var destinationConnection=await db.EngineConnectionAsync(destination,crypto,"Write",profileId:destinationBinding.Single().ProfileId);
+            var sourceIdentity=await SandboxAccess.IdentityAsync(sourceConnection,ct,source.Engine);var destinationIdentity=await SandboxAccess.IdentityAsync(destinationConnection,ct,destination.Engine);
             if(SandboxAccess.Key(sourceIdentity.Server,sourceIdentity.Database)==SandboxAccess.Key(destinationIdentity.Server,destinationIdentity.Database))return BadRequest(new{message="Source and destination resolve to the same physical database."});
-            await using (var check = new SqlConnection(destinationConnection))
+            if (destination.Engine != DatabaseEngines.SqlServer)
+            {
+                if (!await NativeClone.IsEmptyAsync(destination.Engine, destinationConnection, ct))
+                    return BadRequest(new { message = "Select an empty disposable user database." });
+            }
+            else await using (var check = new SqlConnection(destinationConnection))
             {
                 await check.OpenAsync(ct);
                 if (!await DatabaseCloneService.IsEmptyDestinationAsync(check, ct)) return BadRequest(new { message = "Select an empty disposable user database." });
             }
-            if (request.DataTables.Length > 0 && !request.UseReadCommitted)
+            if (source.Engine == DatabaseEngines.SqlServer && request.DataTables.Length > 0 && !request.UseReadCommitted)
             {
                 await using var check = new SqlConnection(sourceConnection);
                 await check.OpenAsync(ct);
@@ -45,7 +51,8 @@ public sealed class CloneJobsController(AppDbContext db,CryptoService crypto) : 
             var spec=CloneCopyRules.CreateSpec(request);var json=JsonSerializer.Serialize(spec);
             var job=new CloneJob{ActorUserId=db.ActorUserId!.Value,SourceTargetId=source.Id,DestinationTargetId=destination.Id,EncryptedRequest=crypto.Encrypt(json),RequestSha256=ReleaseService.Hash(json),ProfileBindingsJson=JsonSerializer.Serialize(sourceBinding.Concat(destinationBinding)),ServerName=destinationIdentity.Server,DatabaseName=destinationIdentity.Database,ActiveDestinationKey=SandboxAccess.Key(destinationIdentity.Server,destinationIdentity.Database),ExpiresAtUtc=expires};
             db.CloneJobs.Add(job);var actual=await submission.CommitAsync(job.Id);return await Get(actual);
-        }catch(InvalidOperationException ex){return BadRequest(new{message=ex.Message});}
+        }catch(System.Data.Common.DbException){return BadRequest(new { message="Cannot inspect sandbox databases. Check connection settings and permissions." });}
+        catch(InvalidOperationException ex){return BadRequest(new{message=ex.Message});}
         catch(DbUpdateException ex) when(ex.InnerException is Microsoft.Data.Sqlite.SqliteException{SqliteErrorCode:19}){return Conflict(new{message="This database is already reserved by another sandbox job."});}
     }
     [HttpPost("{id:guid}/cancel")]
@@ -61,7 +68,7 @@ public sealed class CloneJobsController(AppDbContext db,CryptoService crypto) : 
     public async Task<IActionResult> Cleanup(Guid id,CleanupRequest request) {
         var job=await db.CloneJobs.SingleOrDefaultAsync(j=>j.Id==id);if(job is null)return NotFound();if(job.ActiveDestinationKey is null)return Conflict();
         if(job.Status is "Running" or "Cleaning")return Conflict(new{message="Wait for active copying or cleanup to finish before requesting cleanup."});
-        var bindings=await db.BindProfilesAsync([job.DestinationTargetId],true,request.ProfileId is {} profile?new Dictionary<Guid,Guid>{{job.DestinationTargetId,profile}}:null);
+        var bindings=await db.BindProfilesAsync([job.DestinationTargetId],true,request.ProfileId is {} profile?new Dictionary<Guid,Guid>{{job.DestinationTargetId,profile}}:null,allowNative:true);
         var target=await db.Targets.SingleAsync(t=>t.Id==job.DestinationTargetId);await db.RequireEnvironmentAsync(target,WorkspacePermission.ManageConnections);
         job.CleanupBindingJson=JsonSerializer.Serialize(bindings);job.CleanupActorUserId=db.ActorUserId;job.CleanupRequestedAtUtc=DateTime.UtcNow;job.Status="CleanupQueued";await db.SaveChangesAsync();return Ok(View(job));
     }

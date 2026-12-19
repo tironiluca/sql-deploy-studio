@@ -59,3 +59,25 @@ test('download a source-only clone with independent schema and row selections', 
   expect(submitted).toEqual({sourceTargetId:'source',dataTables:[{schema:'dbo',name:'People'}],
     excludedTables:[{schema:'dbo',name:'Archive'}],filters:[],masks:[],useReadCommitted:true})
 })
+
+test('native sandbox selects same-engine destinations and clears them when switching engines',async({page})=>{
+  await page.route('**/api/**',route=>{
+    if (new URL(route.request().url()).pathname === '/api/targets')
+      return route.fulfill({json:[
+        {id:'pg',name:'Catalog',engine:'postgresql',tags:[]},
+        {id:'copy',name:'Isolated',engine:'postgresql',tags:[]},
+        {id:'my',name:'Other',engine:'mysql',tags:[]},
+        {id:'legacy',name:'Windows',tags:[]},
+      ]})
+    return route.fulfill({json:[]})
+  })
+  await mockWorkspaceApi(page)
+  await page.goto('/#databaseClone')
+  const destination = page.getByLabel('Empty destination')
+  await expect(destination.locator('option')).toHaveText(['Script download only','Isolated'])
+  await destination.selectOption('copy')
+  await page.getByRole('combobox',{name:'Source',exact:true}).selectOption('my')
+  await expect(destination).toHaveValue('')
+  await expect(destination.locator('option')).toHaveText(['Script download only'])
+  await expect(page.getByText('MySQL copies ordinary tables',{exact:false})).toBeVisible()
+})

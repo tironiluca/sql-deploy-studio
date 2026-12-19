@@ -27,8 +27,10 @@ public class DatabaseCloneController : ControllerBase
         if (error is not null) return error;
         try
         {
-            var sourceConnectionString = await _db.ConnectionAsync(source!, _crypto);
-            var destinationConnectionString = destination is null ? null : await _db.ConnectionAsync(destination, _crypto, "Write");
+            var sourceConnectionString = await _db.EngineConnectionAsync(source!, _crypto, ct:cancellationToken);
+            var destinationConnectionString = destination is null ? null : await _db.EngineConnectionAsync(destination, _crypto, "Write", ct:cancellationToken);
+            if (source!.Engine != DatabaseEngines.SqlServer)
+                return Ok(await NativeClone.PreviewAsync(source, sourceConnectionString, destination, destinationConnectionString, cancellationToken));
             var schemaTask = destinationConnectionString is null
                 ? SourceObjectsAsync(sourceConnectionString, cancellationToken)
                 : _schemaCompare.CompareAsync(sourceConnectionString, destinationConnectionString, null, null);
@@ -39,6 +41,9 @@ public class DatabaseCloneController : ControllerBase
             var tables = preview.Tables.Select(table => new CloneTablePreviewView(table.Schema, table.Name, table.RowCount, table.HasIdentity)).ToArray();
             return Ok(new CloneDatabasePreviewView(source!.Name, destination?.Name ?? "", preview.DestinationIsEmpty, schemaObjects.ToArray(), tables, tables.Sum(table => table.RowCount)));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) when (source!.Engine != DatabaseEngines.SqlServer)
+        { return BadRequest(new { message = "Could not read the native clone catalog. Check database selection and permissions." }); }
         catch (Exception exception) { return BadRequest(new { message = $"Could not build clone preview: {exception.Message}" }); }
     }
 
@@ -56,7 +61,7 @@ public class DatabaseCloneController : ControllerBase
     {
         var source = await _db.Targets.SingleOrDefaultAsync(t => t.Id == request.SourceTargetId, ct);
         if (source is null) return BadRequest(new { message = "Choose an available source connection." });
-        var connection = await _db.ConnectionAsync(source, _crypto);
+        var connection = await _db.EngineConnectionAsync(source, _crypto, ct:ct);
         var fileOptions = new FileStreamOptions
         {
             Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None,
@@ -66,9 +71,15 @@ public class DatabaseCloneController : ControllerBase
         var file = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), fileOptions);
         try
         {
-            await _clone.WriteScriptAsync(connection, request, file, ct);
+            if (source.Engine == DatabaseEngines.SqlServer) await _clone.WriteScriptAsync(connection, request, file, ct);
+            else await NativeClone.WriteScriptAsync(source.Engine, connection, request, file, ct);
             file.Position = 0;
             return File(file, "application/sql", "database-clone.sql");
+        }
+        catch (Exception) when (source.Engine != DatabaseEngines.SqlServer && !ct.IsCancellationRequested)
+        {
+            await file.DisposeAsync();
+            return BadRequest(new { message = "Native clone export failed. Check the selected tables, types, filters, masks and permissions." });
         }
         catch (InvalidOperationException ex) { await file.DisposeAsync(); return BadRequest(new { message = ex.Message }); }
         catch { await file.DisposeAsync(); throw; }
@@ -90,6 +101,8 @@ public class DatabaseCloneController : ControllerBase
         var source = targets.SingleOrDefault(target => target.Id == request.SourceTargetId);
         var destination = targets.SingleOrDefault(target => target.Id == request.DestinationTargetId);
         if (source is null || request.DestinationTargetId.HasValue && destination is null) return (null, null, BadRequest(new { message = "Choose two available connections." }));
+        if (destination is not null && source.Engine != destination.Engine)
+            return (null, null, BadRequest(new { message = "Select the same database engine for both connections." }));
         return (source, destination, null);
     }
 }
