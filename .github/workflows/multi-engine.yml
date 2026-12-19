@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
@@ -30,7 +30,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd 'pg_isready -U postgres'
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 10s --health-timeout 5s --health-retries 10
       mysql:
         image: mysql:8.4
@@ -41,7 +41,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd 'mysqladmin ping -h localhost'
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 10s --health-timeout 5s --health-retries 15
     env:
       SQLDEPLOY_TEST_POSTGRES_CONNECTION: 'Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=studio_ci_fixture_password;SSL Mode=Disable'
