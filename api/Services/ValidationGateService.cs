@@ -56,9 +56,11 @@ public sealed class ValidationGateService
             command.CommandText = assertion.Sql;
             NativeSql.AddParameters(command,parameters);
             await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess,timeout.Token);
-            return await EvaluateReaderAsync(reader,assertion,timeout.Token);
+            var outcome = await EvaluateReaderAsync(reader,assertion,timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            return outcome;
         }
-        catch (Exception ex) when (ex is OperationCanceledException or DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is OperationCanceledException or DbException or InvalidOperationException or FormatException or OverflowException)
         {
             if (ct.IsCancellationRequested) return new("Cancelled","Validation was cancelled.");
             if (timeout.IsCancellationRequested) return new("Timeout","Validation exceeded its timeout.");

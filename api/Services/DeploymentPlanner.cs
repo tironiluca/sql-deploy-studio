@@ -95,7 +95,7 @@ public sealed class DeploymentPlanner
                 else NativeMigrations.ValidateScript(engine,migration,direction,dryRun);
             }
             planned.Add(new(target.Id, state.Identity, state.History, HistoryHash(state.History), steps.Select(m => new PlanStep(m.Version, direction,
-                ReleaseService.Hash(direction == "Up" ? m.UpSql : m.DownSql), direction == "Up" ? document.Migrations.Single(f => f.Migration.Version == m.Version).Findings : document.Migrations.Single(f => f.Migration.Version == m.Version).DownFindings ?? [])).ToArray(),
+                ReleaseService.Hash(direction == "Up" ? m.UpSql : m.DownSql), engine != DatabaseEngines.SqlServer ? MigrationLinter.AnalyzeNativeDirection(m,engine,direction).ToArray() : direction == "Up" ? document.Migrations.Single(f => f.Migration.Version == m.Version).Findings : document.Migrations.Single(f => f.Migration.Version == m.Version).DownFindings ?? [])).ToArray(),
                 [..state.Checks ?? [],new PreflightFinding("RollbackAvailability",steps.All(m=>!string.IsNullOrWhiteSpace(m.DownSql)),steps.All(m=>!string.IsNullOrWhiteSpace(m.DownSql))?"Down scripts are available for every planned step.":"Missing Down scripts: "+string.Join(", ",steps.Where(m=>string.IsNullOrWhiteSpace(m.DownSql)).Select(m=>m.Version)),request.Mode==DeployMode.Rollback)],
                 state.Schema ?? [],document.Prerequisites ?? [],request.Mode,EnvironmentPolicies.EnvironmentKey(target.Environment)));
         }

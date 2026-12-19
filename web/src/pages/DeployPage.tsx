@@ -146,7 +146,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
   const needsApproval = mode === 'Apply' || mode === 'Rollback'
   const modeInfo = modes.find(item => item.value === mode)!
   const migrationsValid = needsMigrations ? (usingRelease ? !!pinnedRelease?.ready : migrationsReady) && versions.length > 0 : !!toVersion.trim()
-  const draftChecks = useMigrationChecks(needsMigrations && !usingRelease && migrationsReady ? draftVersions : [], migrationsReload)
+  const draftChecks = useMigrationChecks(needsMigrations && !usingRelease && migrationsReady ? draftVersions : [], migrationsReload, engine === 'postgresql' || engine === 'mysql' ? engine : 'sqlserver')
   const checkItems = usingRelease ? pinnedRelease?.checks ?? [] : draftChecks.items
   const checksLoading = needsMigrations && !usingRelease && draftChecks.loading
   const checksKey = usingRelease ? 'release:' + pinnedRelease?.releaseId : draftChecks.key
@@ -300,7 +300,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
 
           {hasWarnings && <section id="deploy-checks-step" className="deploy-section" hidden={step !== 'checks'} aria-labelledby="deploy-checks-heading">
             <h3 id="deploy-checks-heading" ref={step === 'checks' ? stepHeadingRef : undefined} tabIndex={-1}>Review migration checks</h3>
-            <p className="hint">Review these findings before choosing connections. They are advisory and you can continue.</p>
+            <p className="hint">Review these findings. They are advisory and you can continue. {usingRelease ? 'Frozen release findings use SQL Server checks; native transaction checks are added when planning or previewing a native deployment.' : engine === 'postgresql' || engine === 'mysql' ? 'Native checks cover transaction policy only; review database-specific behavior before deploying.' : 'SQL Server checks are shown until you select a native connection.'}</p>
             <FindingsSummary findings={findings} />
             <MigrationChecks items={checkItems} />
           </section>}
@@ -309,6 +309,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
             <h3 id="deploy-targets-heading" ref={step === 'connections' ? stepHeadingRef : undefined} tabIndex={-1}>Choose connections</h3>
             {engine === 'postgresql' && <p className="hint">Use PostgreSQL SQL without GO separators. Compile checks prepare statements on the current schema. Transaction simulation rolls back table changes but may advance sequences.</p>}
             {engine === 'mysql' && <p className="hint">Use InnoDB and MySQL SQL without GO or DELIMITER. For DDL, add <code>-- +migrate Transaction External</code> above the Up section. Review the recovery plan before applying.</p>}
+            {usingRelease && (engine === 'postgresql' || engine === 'mysql') && <p className="hint">The release contains frozen SQL Server advisory findings. Native transaction checks run when the selected deployment is planned or previewed.</p>}
             <label className="deploy-field" htmlFor="deploy-target-filter">Search connections</label>
             <input id="deploy-target-filter" className="input" placeholder="Search by name or tag…" value={filter} onChange={event => setFilter(event.target.value)} />
             <SelectionActions total={targets.length} filtered={filtered.length} selected={selectedTargets.length} isFiltered={!!needle} disabled={targetsLoading || !!targetsError}

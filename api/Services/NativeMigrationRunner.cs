@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Dapper;
 using Npgsql;
+using MySqlConnector;
 using SqlDeploy.Api.Models;
 
 namespace SqlDeploy.Api.Services;
@@ -19,6 +20,8 @@ internal static partial class NativeMigrations
             || migrations.Select(m => m.Version).Distinct().Count() != migrations.Count ||
             versions.Except(migrations.Select(m => m.Version)).Any())
             throw new InvalidOperationException("The selected migration versions are invalid or missing.");
+        if (connection is NpgsqlConnection)
+            await connection.ExecuteAsync(Cmd("SET standard_conforming_strings TO on",ct));
         var plan = observer?.Plan;
         var state = await InspectAsync(connection, new PreflightRequest(plan?.Mode ?? DeployMode.Apply,
             plan?.Prerequisites ?? [], plan?.SchemaPreconditions?.Select(s => s.Key).ToArray() ?? []), ct);
@@ -114,6 +117,11 @@ internal static partial class NativeMigrations
             if (external)
             {
                 await ExecuteAsync(migration,null);
+                // MySQL's START TRANSACTION implicitly commits a previous
+                // transaction. Never let the runner's history transaction
+                // silently commit a self-managed script's unfinished work.
+                if (connection is MySqlConnection)
+                    await RequireMySqlExternalBoundaryAsync(connection,ct);
                 if (await IdentityAsync(connection,ct) != state.Identity)
                     throw new InvalidOperationException("Database identity changed.");
             }
@@ -167,6 +175,20 @@ internal static partial class NativeMigrations
                 }
             }
         }
+    }
+
+    internal static async Task RequireMySqlExternalBoundaryAsync(DbConnection connection, CancellationToken ct)
+    {
+        if (await connection.ExecuteScalarAsync<int>(Cmd("SELECT @@session.autocommit",ct)) != 1)
+            throw new InvalidOperationException("The external script changed session autocommit.");
+        // With autocommit on and no transaction, SAVEPOINT has no effect and
+        // RELEASE reports error 1305. If the savepoint survives, a transaction
+        // is active and the receipt must remain uncertain.
+        var marker = "sqldeploy_boundary_" + Guid.NewGuid().ToString("N");
+        await connection.ExecuteAsync(Cmd("SAVEPOINT " + marker,ct));
+        try { await connection.ExecuteAsync(Cmd("RELEASE SAVEPOINT " + marker,ct)); }
+        catch (MySqlException ex) when (ex.Number == 1305) { return; }
+        throw new InvalidOperationException("The external script left a transaction open.");
     }
 
     private sealed class RolledBackException : Exception;

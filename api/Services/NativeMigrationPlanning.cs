@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text;
 using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
@@ -82,23 +83,89 @@ internal static partial class NativeMigrations
             """,ct,new { isObject=r.Scope=="OBJECT",name=r.Name,permission=r.Permission }));
     }
 
+    // Blank comments, quoted identifiers, strings and dollar-quoted routine
+    // bodies. The scanner follows standard_conforming_strings=on; reject
+    // scripts that change this setting (including external scripts).
+    private static string PostgresOuterCode(string sql)
+    {
+        var code = new StringBuilder(sql.Length);
+        var i = 0;
+        var dollarQuote = new Regex(@"\G\$(?:[a-zA-Z_][a-zA-Z_0-9]*)?\$", RegexOptions.CultureInvariant);
+        bool Word(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
+        while (i < sql.Length)
+        {
+            if (i + 1 < sql.Length && sql[i] == '-' && sql[i + 1] == '-')
+            {
+                while (i < sql.Length && sql[i] != '\r' && sql[i] != '\n') i++;
+                code.Append(' ');
+                continue;
+            }
+            if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*')
+            {
+                var depth = 1;
+                i += 2;
+                while (i < sql.Length && depth > 0)
+                {
+                    if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*') { depth++; i += 2; }
+                    else if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/') { depth--; i += 2; }
+                    else i++;
+                }
+                if (depth != 0) throw new InvalidOperationException("Unclosed PostgreSQL block comment.");
+                code.Append(' ');
+                continue;
+            }
+            if (sql[i] is '\'' or '"')
+            {
+                var closer = sql[i];
+                var escaped = closer == '\'' && i > 0 && sql[i - 1] is 'e' or 'E' && (i < 2 || !Word(sql[i - 2]));
+                var closed = false;
+                i++;
+                while (i < sql.Length)
+                {
+                    if (escaped && sql[i] == '\\') { i += 2; continue; }
+                    if (sql[i++] != closer) continue;
+                    if (i < sql.Length && sql[i] == closer) { i++; continue; }
+                    closed = true; break;
+                }
+                if (!closed) throw new InvalidOperationException("Unclosed PostgreSQL quoted value.");
+                code.Append('_');
+                continue;
+            }
+            if (sql[i] == '$' && (i == 0 || !Word(sql[i - 1])) && dollarQuote.Match(sql,i) is { Success:true } tag)
+            {
+                var end = sql.IndexOf(tag.Value, i + tag.Length, StringComparison.Ordinal);
+                if (end < 0) throw new InvalidOperationException("Unclosed PostgreSQL dollar-quoted value.");
+                i = end + tag.Length;
+                code.Append('_');
+                continue;
+            }
+            code.Append(sql[i++]);
+        }
+        return code.ToString();
+    }
+
     internal static void ValidateScript(string engine, Migration migration, string direction, DryRunMode dryRun)
     {
         var sql = direction == "Down" ? migration.DownSql : migration.UpSql;
         if (string.IsNullOrWhiteSpace(sql)) throw new InvalidOperationException($"Migration {migration.Version} has no {direction} SQL.");
         const RegexOptions ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        if (Regex.IsMatch(sql,@"^\s*GO\s*$",ci|RegexOptions.Multiline) ||
-            Regex.IsMatch(sql,@"\b(USE|RELEASE_LOCK|RELEASE_ALL_LOCKS|pg_advisory_unlock|pg_advisory_unlock_all|__schema_migration_steps|__schema_migrations)\b",ci))
-            throw new InvalidOperationException($"Migration {migration.Version} cannot change database, release locks, edit history or contain GO.");
+        if (Regex.IsMatch(sql,@"^\s*(?:GO\s*$|DELIMITER\s+)",ci|RegexOptions.Multiline) ||
+            Regex.IsMatch(sql,@"\b(USE|RELEASE_LOCK|RELEASE_ALL_LOCKS|pg_advisory_unlock|pg_advisory_unlock_all|standard_conforming_strings|__schema_migration_steps|__schema_migrations)\b",ci))
+            throw new InvalidOperationException($"Migration {migration.Version} cannot change database, release locks, edit history or contain GO/DELIMITER client commands.");
         if (migration.TransactionMode == MigrationTransactionMode.External)
         {
             if (dryRun == DryRunMode.TransactionSimulated)
                 throw new InvalidOperationException($"External migration {migration.Version} cannot run in transaction simulation.");
             return;
         }
-        // Reject transaction control even in ambiguous SQL tokens. A failed
-        // savepoint check is also treated as an uncertain result at runtime.
-        if (Regex.IsMatch(sql,@"\b(COMMIT|ROLLBACK|ABORT|SAVEPOINT|AUTOCOMMIT|END|BEGIN|START\s+TRANSACTION|PREPARE\s+TRANSACTION)\b",ci))
+        // In PostgreSQL procedure definitions, CASE expressions and SQL
+        // literals, BEGIN/END/COMMIT words are not outer transaction commands.
+        // Control inside a CALL or DO body cannot commit an explicit PG tx.
+        // A failed savepoint check is still an uncertain outcome at runtime.
+        var changesTransaction = engine == DatabaseEngines.PostgreSql
+            ? Regex.IsMatch(PostgresOuterCode(sql), @"(?:^|;)\s*(COMMIT|ROLLBACK|ABORT|SAVEPOINT|END|BEGIN|RELEASE\s+SAVEPOINT|START\s+TRANSACTION|PREPARE\s+TRANSACTION)\b", ci)
+            : Regex.IsMatch(sql,@"\b(COMMIT|ROLLBACK|ABORT|SAVEPOINT|AUTOCOMMIT|END|BEGIN|START\s+TRANSACTION|PREPARE\s+TRANSACTION)\b",ci);
+        if (changesTransaction)
             throw new InvalidOperationException($"Migration {migration.Version} contains transaction control. Use External mode for self-managed scripts.");
         if (engine == DatabaseEngines.MySql)
         {

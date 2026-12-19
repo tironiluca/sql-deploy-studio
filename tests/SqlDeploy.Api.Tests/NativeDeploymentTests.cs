@@ -15,6 +15,7 @@ public sealed class NativeDeploymentTests
     [InlineData("mysql","CREATE TABLE accounts(id int)")]
     [InlineData("mysql","INSERT INTO accounts VALUES (1); TRUNCATE accounts")]
     [InlineData("mysql","SELECT 1; /*! COMMIT */")]
+    [InlineData("mysql","DELIMITER $$\nSELECT 1$$")]
     [InlineData("postgresql","SELECT 1; COMMIT")]
     [InlineData("postgresql","SELECT pg_advisory_unlock_all()")]
     [InlineData("postgresql","DELETE FROM public.__schema_migrations")]
@@ -28,6 +29,29 @@ public sealed class NativeDeploymentTests
         NativeMigrations.ValidateScript("mysql",external,"Up",DryRunMode.None);
         Assert.Throws<InvalidOperationException>(()=>NativeMigrations.ValidateScript("postgresql",external,"Up",DryRunMode.TransactionSimulated));
         Assert.Throws<InvalidOperationException>(()=>DeploymentPlanner.TargetEngine([new() {Engine="mysql"},new() {Engine="postgresql"}]));
+    }
+
+    [Fact]
+    public async Task MySqlExternalBoundaryDetectsOpenTransactions()
+    {
+        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_MYSQL_CONNECTION");
+        if (string.IsNullOrEmpty(configured)) return;
+        await using var db = TargetConnections.Create("mysql",configured);
+        await db.OpenAsync();
+        await NativeMigrations.RequireMySqlExternalBoundaryAsync(db,default);
+        await db.ExecuteAsync("START TRANSACTION");
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(()=>NativeMigrations.RequireMySqlExternalBoundaryAsync(db,default));
+        }
+        finally { await db.ExecuteAsync("ROLLBACK"); }
+        await NativeMigrations.RequireMySqlExternalBoundaryAsync(db,default);
+        await db.ExecuteAsync("SET autocommit=0");
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(()=>NativeMigrations.RequireMySqlExternalBoundaryAsync(db,default));
+        }
+        finally { await db.ExecuteAsync("SET autocommit=1"); }
     }
 
     [Theory]
