@@ -27,7 +27,7 @@ internal sealed partial class NativeClone
             SELECT c.column_name,c.column_type,c.is_nullable='YES',c.extra LIKE '%auto_increment%',
                 c.character_maximum_length, c.generation_expression<>'' OR t.engine<>'InnoDB'
             FROM information_schema.columns c JOIN information_schema.tables t ON BINARY t.table_schema=BINARY c.table_schema AND BINARY t.table_name=BINARY c.table_name
-            WHERE BINARY c.table_schema=BINARY DATABASE() AND BINARY c.table_name=BINARY @name AND t.table_type='BASE TABLE' ORDER BY c.ordinal_position
+            WHERE (BINARY c.table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND c.table_schema=DATABASE())) AND BINARY c.table_name=BINARY @name AND t.table_type='BASE TABLE' ORDER BY c.ordinal_position
             """;
         var rows = (await db.QueryAsync<(string Name,string Type,bool Nullable,bool Identity,long? Length,bool Unsupported)>(
             Cmd(sql,ct,tx,new{schema=table.Schema,name=table.Name}))).ToArray();
@@ -51,7 +51,7 @@ internal sealed partial class NativeClone
             """ : """
             SELECT constraint_name,CASE WHEN constraint_name='PRIMARY' THEN 'p' WHEN referenced_table_name IS NULL THEN 'u' ELSE 'f' END,
                 column_name,referenced_table_schema,referenced_table_name,referenced_column_name
-            FROM information_schema.key_column_usage WHERE BINARY table_schema=BINARY DATABASE() AND BINARY table_name=BINARY @name ORDER BY constraint_name,ordinal_position
+            FROM information_schema.key_column_usage WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())) AND BINARY table_name=BINARY @name ORDER BY constraint_name,ordinal_position
             """;
         var keys = await db.QueryAsync<(string Key,string Type,string Name,string? Schema,string? Parent,string? Referenced)>(
             Cmd(sql,ct,tx,new{schema=table.Schema,name=table.Name}));
@@ -105,6 +105,7 @@ internal sealed partial class NativeClone
     {
         if (!hex.All(char.IsAsciiHexDigit) || hex.Length % 2 != 0) throw new InvalidOperationException("Invalid encoded value.");
         if (pg) return $"CAST({Decode(hex)} AS {column.Type})";
+        if (column.Type.StartsWith("bit(", StringComparison.Ordinal)) return $"CAST({Decode(hex)} AS UNSIGNED)";
         return Binary(column) ? $"UNHEX('{hex}')" : Decode(hex);
     }
 
@@ -166,6 +167,8 @@ internal sealed partial class NativeClone
     private async Task<(int TableCount,long RowCount)> TransferAsync(DbConnection db, CloneScriptRequest request, string salt,
         Func<string,Task> execute, Func<string,string,string,Task>? record, Func<string,int,long,Task>? progress, CancellationToken ct)
     {
+        // MySQL TIMESTAMP depends on the session zone; use UTC on both sides.
+        if (!pg) await db.ExecuteAsync(Cmd("SET SESSION time_zone='+00:00'",ct));
         await using var tx = request.UseReadCommitted
             ? db is MySqlConnector.MySqlConnection mysql
                 ? await mysql.BeginTransactionAsync(IsolationLevel.ReadCommitted, true, ct)
@@ -174,7 +177,7 @@ internal sealed partial class NativeClone
         if (pg)
         {
             if (request.UseReadCommitted) await db.ExecuteAsync(Cmd("SET TRANSACTION READ ONLY",ct,tx));
-            await db.ExecuteAsync(Cmd("SET LOCAL search_path TO pg_catalog",ct,tx));
+            await db.ExecuteAsync(Cmd("SET LOCAL search_path TO pg_catalog; SET LOCAL DateStyle TO 'ISO,YMD'; SET LOCAL TimeZone TO 'UTC'",ct,tx));
         }
         var all = (await TablesAsync(db, tx, ct)).Select(t => new CloneTableKey(t.Schema,t.Name)).ToHashSet();
         var selected = request.DataTables.ToHashSet();

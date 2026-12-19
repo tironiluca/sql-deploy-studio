@@ -39,9 +39,9 @@ internal sealed partial class NativeClone
         AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_type WHERE typnamespace='public'::regnamespace)
         """ : """
         DATABASE() IS NOT NULL AND LOWER(DATABASE()) NOT IN ('mysql','sys','performance_schema','information_schema')
-        AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE())
-        AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
-        AND NOT EXISTS (SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
+        AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())))
+        AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE (BINARY routine_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND routine_schema=DATABASE())))
+        AND NOT EXISTS (SELECT 1 FROM information_schema.events WHERE (BINARY event_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND event_schema=DATABASE())))
         """;
 
     public static async Task<bool> IsEmptyAsync(string engine, string connection, CancellationToken ct)
@@ -83,7 +83,7 @@ internal sealed partial class NativeClone
             AND pg_catalog.has_table_privilege(c.oid,'SELECT') ORDER BY 1,2
             """ : """
             SELECT table_schema,table_name,COALESCE(table_rows,0),auto_increment IS NOT NULL
-            FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE() AND table_type='BASE TABLE' ORDER BY table_name
+            FROM information_schema.tables WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())) AND table_type='BASE TABLE' ORDER BY table_name
             """;
         var rows = await db.QueryAsync<(string Schema,string Name,long Rows,bool Identity)>(Cmd(sql, ct, tx));
         if (rows.Any(r => r.Name.Equals(Marker, StringComparison.OrdinalIgnoreCase)))
@@ -118,6 +118,8 @@ internal sealed partial class NativeClone
         // Preserve the durable ownership marker. On PostgreSQL all subsequent
         // changes, including recorded inventory, share a single transaction.
         await using var tx = adapter.pg ? await destination.BeginTransactionAsync(ct) : null;
+        if (adapter.pg) await destination.ExecuteAsync(Cmd("SET LOCAL DateStyle TO 'ISO,YMD'; SET LOCAL TimeZone TO 'UTC'",ct,tx));
+        else await destination.ExecuteAsync(Cmd("SET SESSION time_zone='+00:00'",ct));
         async Task Record(string kind, string ns, string item) =>
             await destination.ExecuteAsync(Cmd($"INSERT INTO {marker} VALUES (@jobId,@kind,@ns,@item)",ct,tx,args:new
             {jobId,kind,ns = !adapter.pg && kind == "table" ? to.Database : ns,item}));
@@ -160,20 +162,20 @@ internal sealed partial class NativeClone
             if (schemas.Length != 0 || tables.Any(t => t.Schema != identity.Database))
                 throw new InvalidOperationException("Invalid sandbox inventory.");
             var actual = (await db.QueryAsync<(string Name,string Type)>(Cmd("""
-                SELECT table_name,table_type FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE()
+                SELECT table_name,table_type FROM information_schema.tables WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE()))
                 """,ct))).ToArray();
             if (actual.Any(t => t.Type != "BASE TABLE" || t.Name != Marker && !tables.Contains(new CloneTableKey(identity.Database,t.Name))) ||
                 await db.ExecuteScalarAsync<bool>(Cmd("""
-                    SELECT EXISTS(SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
-                    OR EXISTS(SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
-                    OR EXISTS(SELECT 1 FROM information_schema.triggers WHERE BINARY trigger_schema=BINARY DATABASE())
+                    SELECT EXISTS(SELECT 1 FROM information_schema.routines WHERE (BINARY routine_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND routine_schema=DATABASE())))
+                    OR EXISTS(SELECT 1 FROM information_schema.events WHERE (BINARY event_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND event_schema=DATABASE())))
+                    OR EXISTS(SELECT 1 FROM information_schema.triggers WHERE (BINARY trigger_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND trigger_schema=DATABASE())))
                     OR EXISTS(SELECT 1 FROM information_schema.key_column_usage
-                      WHERE BINARY table_schema<>BINARY DATABASE() AND BINARY referenced_table_schema=BINARY DATABASE())
+                      WHERE NOT (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())) AND (BINARY referenced_table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND referenced_table_schema=DATABASE())))
                     """,ct)))
                 throw new InvalidOperationException("Unmanaged objects remain in the destination.");
             var keys = (await db.QueryAsync<(string Child,string Constraint,string Parent)>(Cmd("""
                 SELECT DISTINCT table_name,constraint_name,referenced_table_name FROM information_schema.key_column_usage
-                WHERE BINARY table_schema=BINARY DATABASE() AND BINARY referenced_table_schema=BINARY DATABASE()
+                WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())) AND (BINARY referenced_table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND referenced_table_schema=DATABASE()))
                 AND referenced_table_name IS NOT NULL
                 """,ct))).ToArray();
             if (keys.Any(k => !tables.Contains(new(identity.Database,k.Child)) || !tables.Contains(new(identity.Database,k.Parent))))
@@ -186,9 +188,9 @@ internal sealed partial class NativeClone
             foreach (var schema in schemas)
                 await Execute("DROP SCHEMA IF EXISTS " + adapter.Quote(schema));
         else if (!await db.ExecuteScalarAsync<bool>(Cmd("""
-            SELECT NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE() AND table_name<>@marker)
-            AND NOT EXISTS(SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
-            AND NOT EXISTS(SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
+            SELECT NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE (BINARY table_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND table_schema=DATABASE())) AND table_name<>@marker)
+            AND NOT EXISTS(SELECT 1 FROM information_schema.routines WHERE (BINARY routine_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND routine_schema=DATABASE())))
+            AND NOT EXISTS(SELECT 1 FROM information_schema.events WHERE (BINARY event_schema=BINARY DATABASE() OR (@@lower_case_table_names<>0 AND event_schema=DATABASE())))
             """,ct,args:new{marker=Marker})))
             throw new InvalidOperationException("Unmanaged objects remain in the destination.");
         await Execute($"DROP TABLE {marker}");
@@ -209,9 +211,9 @@ internal sealed partial class NativeClone
         var guard = Guid.NewGuid().ToString("N");
         var sourceName = adapter.Text(from.Database);
         if (adapter.pg)
-            await writer.WriteLineAsync($"BEGIN;\nDO $check$ BEGIN IF NOT ({adapter.EmptyDatabase}) OR current_database() = {sourceName} THEN RAISE EXCEPTION 'Choose a distinct empty database'; END IF; END $check$;");
+            await writer.WriteLineAsync($"BEGIN;\nSET LOCAL DateStyle TO 'ISO,YMD'; SET LOCAL TimeZone TO 'UTC';\nDO $check$ BEGIN IF NOT ({adapter.EmptyDatabase}) OR current_database() = {sourceName} THEN RAISE EXCEPTION 'Choose a distinct empty database'; END IF; END $check$;");
         else
-            await writer.WriteLineAsync($"SET @clone{guard} = ({adapter.EmptyDatabase}) AND DATABASE() <> {sourceName};\nCREATE TEMPORARY TABLE guard{guard}(id int PRIMARY KEY);\nINSERT INTO guard{guard} VALUES (1), (IF(@clone{guard},2,1));");
+            await writer.WriteLineAsync($"SET @tz{guard}=@@session.time_zone; SET SESSION time_zone='+00:00';\nSET @clone{guard} = ({adapter.EmptyDatabase}) AND DATABASE() <> {sourceName};\nCREATE TEMPORARY TABLE guard{guard}(id int PRIMARY KEY);\nINSERT INTO guard{guard} VALUES (1), (IF(@clone{guard},2,1));");
         async Task Write(string sql)
         {
             if (adapter.pg) await writer.WriteLineAsync(sql + ";");
@@ -225,7 +227,7 @@ internal sealed partial class NativeClone
         }
         await adapter.TransferAsync(source,request,CloneCopyRules.CreateSalt(),Write,null,null,ct);
         if (adapter.pg) await writer.WriteLineAsync("COMMIT;");
-        else await writer.WriteLineAsync($"DROP TEMPORARY TABLE guard{guard}; SET @clone{guard}=NULL; SET @ddl{guard}=NULL;");
+        else await writer.WriteLineAsync($"DROP TEMPORARY TABLE guard{guard}; SET @clone{guard}=NULL; SET @ddl{guard}=NULL; SET SESSION time_zone=@tz{guard}; SET @tz{guard}=NULL;");
         await writer.FlushAsync(ct);
     }
 }
