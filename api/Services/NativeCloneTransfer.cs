@@ -26,8 +26,8 @@ internal sealed partial class NativeClone
             """ : """
             SELECT c.column_name,c.column_type,c.is_nullable='YES',c.extra LIKE '%auto_increment%',
                 c.character_maximum_length, c.generation_expression<>'' OR t.engine<>'InnoDB'
-            FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema=c.table_schema AND t.table_name=c.table_name
-            WHERE c.table_schema=DATABASE() AND c.table_name=@name AND t.table_type='BASE TABLE' ORDER BY c.ordinal_position
+            FROM information_schema.columns c JOIN information_schema.tables t ON BINARY t.table_schema=BINARY c.table_schema AND BINARY t.table_name=BINARY c.table_name
+            WHERE BINARY c.table_schema=BINARY DATABASE() AND BINARY c.table_name=BINARY @name AND t.table_type='BASE TABLE' ORDER BY c.ordinal_position
             """;
         var rows = (await db.QueryAsync<(string Name,string Type,bool Nullable,bool Identity,long? Length,bool Unsupported)>(
             Cmd(sql,ct,tx,new{schema=table.Schema,name=table.Name}))).ToArray();
@@ -51,7 +51,7 @@ internal sealed partial class NativeClone
             """ : """
             SELECT constraint_name,CASE WHEN constraint_name='PRIMARY' THEN 'p' WHEN referenced_table_name IS NULL THEN 'u' ELSE 'f' END,
                 column_name,referenced_table_schema,referenced_table_name,referenced_column_name
-            FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND table_name=@name ORDER BY constraint_name,ordinal_position
+            FROM information_schema.key_column_usage WHERE BINARY table_schema=BINARY DATABASE() AND BINARY table_name=BINARY @name ORDER BY constraint_name,ordinal_position
             """;
         var keys = await db.QueryAsync<(string Key,string Type,string Name,string? Schema,string? Parent,string? Referenced)>(
             Cmd(sql,ct,tx,new{schema=table.Schema,name=table.Name}));
@@ -109,7 +109,7 @@ internal sealed partial class NativeClone
     }
 
     private async Task<long> RowsAsync(DbConnection db, DbTransaction tx, CloneTableKey table, Column[] columns,
-        CloneScriptRequest request, string salt, Func<string,Task> execute, CancellationToken ct)
+        CloneScriptRequest request, string salt, Func<string,Task> execute, bool bounded, CancellationToken ct)
     {
         var masks = request.Masks.Where(m => m.Schema == table.Schema && m.Table == table.Name).ToDictionary(m => m.Column);
         if (masks.Keys.Any(k => !columns.Any(c => c.Name == k))) throw new InvalidOperationException("A mask column is unavailable.");
@@ -156,6 +156,7 @@ internal sealed partial class NativeClone
             if (rows.Length > 0) rows.Append(",\n");
             rows.Append('(').AppendJoin(", ",row).Append(')');
             count++;
+            if (bounded && count > 1_000_000) throw new InvalidOperationException("The selected table exceeds the one-million-row sandbox budget. Refine the filters.");
             if (rows.Length >= 128 * 1024) { await execute(insert + rows); rows.Clear(); }
         }
         if (rows.Length > 0) await execute(insert + rows);
@@ -214,7 +215,7 @@ internal sealed partial class NativeClone
             if (record != null) await record("table",table.Schema,table.Name);
             if (selected.Contains(table))
             {
-                total += await RowsAsync(db,tx,table,columns,request,salt,execute,ct);
+                total += await RowsAsync(db,tx,table,columns,request,salt,execute,record != null,ct);
                 if (pg)
                     foreach (var c in columns.Where(c => c.Identity))
                         await execute($"SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence({Text(name)},{Text(c.Name)}), GREATEST(COALESCE(MAX({Quote(c.Name)}),0)+1,1),false) FROM {name}");

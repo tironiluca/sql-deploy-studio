@@ -39,9 +39,9 @@ internal sealed partial class NativeClone
         AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_type WHERE typnamespace='public'::regnamespace)
         """ : """
         DATABASE() IS NOT NULL AND LOWER(DATABASE()) NOT IN ('mysql','sys','performance_schema','information_schema')
-        AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE())
-        AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE routine_schema=DATABASE())
-        AND NOT EXISTS (SELECT 1 FROM information_schema.events WHERE event_schema=DATABASE())
+        AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE())
+        AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
+        AND NOT EXISTS (SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
         """;
 
     public static async Task<bool> IsEmptyAsync(string engine, string connection, CancellationToken ct)
@@ -83,7 +83,7 @@ internal sealed partial class NativeClone
             AND pg_catalog.has_table_privilege(c.oid,'SELECT') ORDER BY 1,2
             """ : """
             SELECT table_schema,table_name,COALESCE(table_rows,0),auto_increment IS NOT NULL
-            FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name
+            FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE() AND table_type='BASE TABLE' ORDER BY table_name
             """;
         var rows = await db.QueryAsync<(string Schema,string Name,long Rows,bool Identity)>(Cmd(sql, ct, tx));
         if (rows.Any(r => r.Name.Equals(Marker, StringComparison.OrdinalIgnoreCase)))
@@ -114,13 +114,18 @@ internal sealed partial class NativeClone
         var marker = adapter.MarkerName;
         await destination.ExecuteAsync(Cmd($"CREATE TABLE {marker} (job_id varchar(32) NOT NULL, kind varchar(10) NOT NULL, ns varchar(128) NOT NULL, item varchar(128) NOT NULL)",ct));
         var jobId = options.JobId.ToString("N");
+        await destination.ExecuteAsync(Cmd($"INSERT INTO {marker} VALUES (@jobId,'owner','','')",ct,args:new {jobId}));
+        // Preserve the durable ownership marker. On PostgreSQL all subsequent
+        // changes, including recorded inventory, share a single transaction.
+        await using var tx = adapter.pg ? await destination.BeginTransactionAsync(ct) : null;
         async Task Record(string kind, string ns, string item) =>
-            await destination.ExecuteAsync(Cmd($"INSERT INTO {marker} VALUES (@jobId,@kind,@ns,@item)",ct,args:new
-            {jobId,kind,ns = !adapter.pg && kind == "table" ? destination.Database : ns,item}));
-        await Record("owner", "", "");
-        async Task Execute(string sql) => await destination.ExecuteAsync(Cmd(sql,ct));
-        return await adapter.TransferAsync(source, new(request.SourceTargetId,request.DataTables,request.Filters,
+            await destination.ExecuteAsync(Cmd($"INSERT INTO {marker} VALUES (@jobId,@kind,@ns,@item)",ct,tx,args:new
+            {jobId,kind,ns = !adapter.pg && kind == "table" ? to.Database : ns,item}));
+        async Task Execute(string sql) => await destination.ExecuteAsync(Cmd(sql,ct,tx));
+        var result = await adapter.TransferAsync(source, new(request.SourceTargetId,request.DataTables,request.Filters,
             request.Masks,request.ExcludedTables,request.UseReadCommitted), options.Spec.MaskSalt, Execute, Record, options.Progress, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return result;
     }
 
     // Only remove objects registered after their successful creation. Never
@@ -152,26 +157,26 @@ internal sealed partial class NativeClone
             // MySQL DDL is not transactional. Validate the entire visible inventory
             // before starting and never disable enforcement of foreign keys to
             // unrelated tables, even if they are in another database.
-            if (schemas.Length != 0 || tables.Any(t => t.Schema != db.Database))
+            if (schemas.Length != 0 || tables.Any(t => t.Schema != identity.Database))
                 throw new InvalidOperationException("Invalid sandbox inventory.");
             var actual = (await db.QueryAsync<(string Name,string Type)>(Cmd("""
-                SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE()
+                SELECT table_name,table_type FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE()
                 """,ct))).ToArray();
-            if (actual.Any(t => t.Type != "BASE TABLE" || t.Name != Marker && !tables.Contains(new CloneTableKey(db.Database,t.Name))) ||
+            if (actual.Any(t => t.Type != "BASE TABLE" || t.Name != Marker && !tables.Contains(new CloneTableKey(identity.Database,t.Name))) ||
                 await db.ExecuteScalarAsync<bool>(Cmd("""
-                    SELECT EXISTS(SELECT 1 FROM information_schema.routines WHERE routine_schema=DATABASE())
-                    OR EXISTS(SELECT 1 FROM information_schema.events WHERE event_schema=DATABASE())
-                    OR EXISTS(SELECT 1 FROM information_schema.triggers WHERE trigger_schema=DATABASE())
+                    SELECT EXISTS(SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
+                    OR EXISTS(SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
+                    OR EXISTS(SELECT 1 FROM information_schema.triggers WHERE BINARY trigger_schema=BINARY DATABASE())
                     OR EXISTS(SELECT 1 FROM information_schema.key_column_usage
-                      WHERE table_schema<>DATABASE() AND referenced_table_schema=DATABASE())
+                      WHERE BINARY table_schema<>BINARY DATABASE() AND BINARY referenced_table_schema=BINARY DATABASE())
                     """,ct)))
                 throw new InvalidOperationException("Unmanaged objects remain in the destination.");
             var keys = (await db.QueryAsync<(string Child,string Constraint,string Parent)>(Cmd("""
                 SELECT DISTINCT table_name,constraint_name,referenced_table_name FROM information_schema.key_column_usage
-                WHERE table_schema=DATABASE() AND referenced_table_schema=DATABASE()
+                WHERE BINARY table_schema=BINARY DATABASE() AND BINARY referenced_table_schema=BINARY DATABASE()
                 AND referenced_table_name IS NOT NULL
                 """,ct))).ToArray();
-            if (keys.Any(k => !tables.Contains(new(db.Database,k.Child)) || !tables.Contains(new(db.Database,k.Parent))))
+            if (keys.Any(k => !tables.Contains(new(identity.Database,k.Child)) || !tables.Contains(new(identity.Database,k.Parent))))
                 throw new InvalidOperationException("Unmanaged foreign keys remain in the destination.");
             foreach (var key in keys)
                 await Execute($"ALTER TABLE {adapter.Quote(key.Child)} DROP FOREIGN KEY {adapter.Quote(key.Constraint)}");
@@ -181,9 +186,9 @@ internal sealed partial class NativeClone
             foreach (var schema in schemas)
                 await Execute("DROP SCHEMA IF EXISTS " + adapter.Quote(schema));
         else if (!await db.ExecuteScalarAsync<bool>(Cmd("""
-            SELECT NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>@marker)
-            AND NOT EXISTS(SELECT 1 FROM information_schema.routines WHERE routine_schema=DATABASE())
-            AND NOT EXISTS(SELECT 1 FROM information_schema.events WHERE event_schema=DATABASE())
+            SELECT NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE BINARY table_schema=BINARY DATABASE() AND table_name<>@marker)
+            AND NOT EXISTS(SELECT 1 FROM information_schema.routines WHERE BINARY routine_schema=BINARY DATABASE())
+            AND NOT EXISTS(SELECT 1 FROM information_schema.events WHERE BINARY event_schema=BINARY DATABASE())
             """,ct,args:new{marker=Marker})))
             throw new InvalidOperationException("Unmanaged objects remain in the destination.");
         await Execute($"DROP TABLE {marker}");

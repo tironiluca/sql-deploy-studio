@@ -1,7 +1,7 @@
 # Clone jobs and disposable sandboxes
 
 Choose a source in **Clone Database** and select **Preview changes**. The preview
-reads SQL Server catalogs for schema and estimated row counts. All tables and
+reads the selected engine’s catalog for schema and estimated row counts. All tables and
 their rows are selected initially. Clear **Copy data** to keep a table empty.
 **Exclude table** omits its schema and rows, incoming foreign keys, triggers and
 modules that SQL Server identifies as depending on it. A retained table that
@@ -44,6 +44,30 @@ Database permissions and network isolation must also restrict external clients
 until validation succeeds. Application quarantine cannot prevent an independent
 SQL administrator or another application from connecting directly. Use dedicated
 sandbox credentials and a disposable destination with no external consumers.
+
+## Native clone support
+
+PostgreSQL and MySQL support same-engine clone previews, downloadable SQL and
+managed jobs. The native clone is a deliberately bounded **ordinary table data
+copy**, not full backup/restore. Only supported built-in column types, identity
+values, primary keys, unique constraints and local foreign keys are copied;
+defaults, checks, additional indexes, triggers, routines, views and other
+executable definitions are not recreated. Unsupported column types, generated
+columns or non-InnoDB MySQL tables are rejected. Excluding a table removes the
+foreign keys that reference it. Review resulting semantics before use.
+
+Native source reads use a read-only repeatable-read transaction by default or
+read committed when selected. Masks and typed filters use the native driver
+and apply in the source SELECT. PostgreSQL copies use a destination transaction
+after the ownership marker; MySQL DDL commits implicitly, so a failed MySQL job
+may leave a partial copy quarantined. Run downloaded native SQL in one fresh
+session against a distinct empty user database, stopping on the first error.
+Native managed cleanup verifies the recorded ownership and drops only recorded
+tables and schemas, not the database itself. Unexpected objects or dependencies
+can block cleanup; the job keeps its reservation for operator review.
+
+The remaining SQL Server-specific clone and cleanup details below describe
+the SQL Server implementation.
 
 ## Subsets, masks and supported scope
 
