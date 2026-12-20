@@ -22,6 +22,7 @@ test('native dialects and migration text use engine-specific syntax', () => {
   }
   assert.match(migrationScript('SQL Server'), /ADD reorder_point/)
   assert.match(migrationScript('PostgreSQL'), /ADD COLUMN reorder_point/)
+  assert.match(migrationScript('MySQL'), /^-- \+migrate Transaction External\n/)
 })
 test('rollout requires check and approval and applies in environment order', () => {
   for (const engine of engines) {

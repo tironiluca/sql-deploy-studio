@@ -36,7 +36,8 @@ export function schemaDefinition(engine:Engine, applied:boolean) {
 
 export function migrationScript(engine:Engine) {
   const add = engine === 'SQL Server' ? 'ADD' : 'ADD COLUMN'
-  return `-- +migrate Up\nALTER TABLE ${table(engine)} ${add} reorder_point INT NULL;\n\n-- +migrate Down\nALTER TABLE ${table(engine)} DROP COLUMN reorder_point;`
+  const transaction = engine === 'MySQL' ? '-- +migrate Transaction External\n' : ''
+  return `${transaction}-- +migrate Up\nALTER TABLE ${table(engine)} ${add} reorder_point INT NULL;\n\n-- +migrate Down\nALTER TABLE ${table(engine)} DROP COLUMN reorder_point;`
 }
 
 export type RolloutPhase = 'draft'|'checked'|'requested'|'approved'|'completed'
