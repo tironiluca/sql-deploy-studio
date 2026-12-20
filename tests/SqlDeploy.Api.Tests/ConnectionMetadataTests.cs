@@ -18,6 +18,16 @@ public sealed class ConnectionMetadataTests
         Assert.Equal((server, database), ConnectionMetadata.Parse(value));
     }
 
+    [Theory]
+    [InlineData(DatabaseEngines.PostgreSql, "Host=shared.example;Username=fixture;Password=secret;Database=One", "shared.example:5432", "One")]
+    [InlineData(DatabaseEngines.PostgreSql, "Host=shared.example;Port=5433;Username=fixture;Password=secret;Database=Two", "shared.example:5433", "Two")]
+    [InlineData(DatabaseEngines.MySql, "Server=shared.example;User ID=fixture;Password=secret;Database=One", "shared.example:3306", "One")]
+    [InlineData(DatabaseEngines.MySql, "Server=shared.example;Port=3307;User ID=fixture;Password=secret;Database=Two", "shared.example:3307", "Two")]
+    public void NativeEndpointsKeepDistinctPortsAndNeverReturnCredentials(string engine, string value, string server, string database)
+    {
+        Assert.Equal((server, database), TargetConnections.Endpoint(engine, value));
+    }
+
     [Fact]
     public async Task EntryMetadataSurvivesRenameAndCredentialReplacementWithoutCrossingOwners()
     {
