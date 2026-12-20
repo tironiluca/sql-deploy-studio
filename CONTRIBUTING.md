@@ -45,8 +45,11 @@ The optional live native integration tests use
 `SQLDEPLOY_TEST_POSTGRES_CONNECTION` and `SQLDEPLOY_TEST_MYSQL_CONNECTION`
 with the [supported connection options](docs/api-reference.md#post-apitargets).
 Use disposable databases; tests may create and delete objects and databases.
-Each optional test returns early when its variable is unset. The integration
-workflow provides PostgreSQL and MySQL service fixtures.
+These native-engine tests may return early when their variable is unset. The
+integration workflow provides PostgreSQL and MySQL service fixtures. SQL Server
+integration cases report an explicit skip without `SQLDEPLOY_TEST_SQL_CONNECTION`.
+The [P1 qualification runbook](docs/qualification/p1.md) documents the fail-closed
+LocalDB CI tier, external disposable-target tests and intended-host acceptance.
 
 From the repository root, build and test the web app:
 
