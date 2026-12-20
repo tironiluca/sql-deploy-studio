@@ -36,3 +36,20 @@ pwsh -File .\scripts\publish-standalone.ps1
 The script writes `artifacts\SqlDeployStudio-win-x64.zip`. Use `-OutputPath` to choose another ZIP path.
 
 Rebuild and redistribute the ZIP to ship a new .NET runtime patch. Updating .NET on the destination PC does not update the runtime bundled in the ZIP.
+
+
+## CI artifacts and release drafts
+
+The [Windows standalone smoke workflow](https://github.com/tironiluca/sql-deploy-studio/actions/workflows/standalone-smoke.yml)
+uploads a verified ZIP and SHA-256 checksum after its isolated LocalDB smoke
+test passes. Build artifacts expire after 14 days; published release assets
+remain available from the release page.
+
+Maintainers request a new draft by reviewing a change to
+`.github/release-draft.json` with a fresh version and matching
+`docs/releases/<version>.md` notes. Only a push to main changing that manifest
+can draft a release. The workflow builds and smoke-tests the exact commit,
+verifies the archive digest and attaches both files to an unpublished release.
+It refuses to overwrite an existing release or tag. Review the draft, assets,
+security notes and all CI results before publishing it. Draft releases are
+not public downloads yet.

@@ -29,4 +29,3 @@ For a concise overview, see the [README](../README.md). For engine-specific cove
 - **Notifications** to a Teams/Slack/generic webhook and/or email when approval is needed, an Apply/Rollback finishes, Git Sync fails, or the schema changes outside SQL Deploy (**out-of-band** runs are also badged in Git Sync history). Configured on the server; see [docs/notifications.md](notifications.md).
 - Bulk import JSON at **Import JSON** tab
 - Dark, Light, and Forest palettes in **Settings → Appearance**, with account-saved color customization.
-
