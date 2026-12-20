@@ -1,0 +1,70 @@
+name: Website and interactive demo
+
+on:
+  pull_request:
+    paths:
+      - 'web/website/**'
+      - 'web/vite.pages.config.ts'
+      - 'web/playwright.pages.config.ts'
+      - 'web/src/sql/**'
+      - 'web/package*.json'
+      - 'web/tsconfig.json'
+      - 'web/public/sql-deploy-icon.svg'
+      - 'docs/screenshots/**'
+      - '.github/workflows/pages.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build and verify static site
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test:pages:unit
+          npm run build:pages
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Test site and demo at project subpath
+        working-directory: web
+        run: npm run test:pages
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/pages-dist
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified static site
+        id: deployment
+        uses: actions/deploy-pages@v4

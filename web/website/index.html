@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SQL Deploy Studio is an open-source, self-hosted database deployment and management workspace for SQL Server, PostgreSQL and MySQL. Try the interactive browser demo.">
+  <meta name="theme-color" content="#111d32">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SQL Deploy Studio — Review and deploy database changes">
+  <meta property="og:description" content="Compare schemas and data, review migrations and roll database changes across environments. Open source, multi-engine and self-hosted.">
+  <meta property="og:url" content="https://tironiluca.github.io/sql-deploy-studio/">
+  <meta property="og:image" content="https://tironiluca.github.io/sql-deploy-studio/images/product-preview.png">
+  <meta property="og:image:alt" content="SQL Deploy Studio showing a sample query comparison">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="canonical" href="https://tironiluca.github.io/sql-deploy-studio/">
+  <link rel="icon" type="image/svg+xml" href="../public/sql-deploy-icon.svg">
+  <link rel="stylesheet" href="./site.css">
+  <title>SQL Deploy Studio — Open-source database deployment</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="SQL Deploy Studio home">
+        <img src="../public/sql-deploy-icon.svg" alt="" width="42" height="42">
+        <span>SQL Deploy <strong>Studio</strong></span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#install">Get started</a>
+        <a href="https://github.com/tironiluca/sql-deploy-studio/tree/main/docs">Docs</a>
+        <a class="nav-github" href="https://github.com/tironiluca/sql-deploy-studio">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <div class="engine-list" aria-label="Supported database engines">
+            <span>SQL Server</span><span>PostgreSQL</span><span>MySQL</span>
+          </div>
+          <h1>Review database changes.<br><em>Deploy with confidence.</em></h1>
+          <p>One open-source workspace for SQL queries, schema comparison, migration approvals and controlled rollouts across your databases.</p>
+          <div class="actions">
+            <a class="button primary" href="./demo/">Try interactive demo <span aria-hidden="true">→</span></a>
+            <a class="button secondary" href="https://github.com/tironiluca/sql-deploy-studio/releases">Windows downloads</a>
+          </div>
+          <p class="hero-note">No sign-in for the demo. No real databases connected. MIT licensed.</p>
+        </div>
+        <figure class="product-frame">
+          <div class="frame-bar"><div class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>SQL Deploy Studio</span><span class="frame-state"><i></i> Query workspace</span></div>
+          <img src="../../docs/screenshots/query-comparison.png" alt="The actual SQL Deploy Studio interface showing keyed differences between development and testing database query results" width="1440" height="1100">
+          <figcaption>Actual product interface · synthetic example data</figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="section" id="features">
+      <div class="shell">
+        <div class="section-heading">
+          <h2>One workspace, from query to rollout.</h2>
+          <p>Inspect what changed, review the SQL, and control when it reaches each environment.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-symbol" aria-hidden="true">⌘</div>
+            <h3>Query and compare</h3>
+            <p>Explore database objects, run native SQL with typed parameters, compare keyed results across same-engine connections and review update scripts.</p>
+            <a href="./demo/#query">Try result comparison →</a>
+          </article>
+          <article class="feature-card">
+            <div class="feature-symbol code-symbol" aria-hidden="true">±</div>
+            <h3>Understand schema drift</h3>
+            <p>Capture catalog snapshots, inspect object differences, draft migrations and monitor fleet-wide schema and migration status.</p>
+            <a href="./demo/#schema">Inspect a schema change →</a>
+          </article>
+          <article class="feature-card">
+            <div class="feature-symbol rollout-symbol" aria-hidden="true">↗</div>
+            <h3>Review and deploy</h3>
+            <p>Freeze migration plans, request approval, run engine-appropriate checks, and advance a reviewed release from development to production.</p>
+            <a href="./demo/#rollout">Walk through a rollout →</a>
+          </article>
+        </div>
+        <p class="compatibility">Native SQL, not dialect translation. <a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/docs/multi-engine.md">Explore the database compatibility matrix and limitations.</a></p>
+      </div>
+    </section>
+    <section class="install-section" id="install">
+      <div class="shell install-grid">
+        <div class="section-heading">
+          <h2>Run it your way.</h2>
+          <p>Evaluate the demo first, then connect your own test databases with the self-hosted application.</p>
+          <a class="button primary" href="./demo/">Launch the demo <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="install-options">
+          <a href="https://github.com/tironiluca/sql-deploy-studio/releases">
+            <div><h3>Windows standalone</h3><p>Extract the x64 package and run the executable. No IIS or Active Directory required.</p></div><span aria-hidden="true">↗</span>
+          </a>
+          <a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/docs/android.md">
+            <div><h3>Web and Android</h3><p>Host privately with HTTPS and OpenID Connect; work in your browser.</p></div><span aria-hidden="true">↗</span>
+          </a>
+          <a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/examples/getting-started/README.md">
+            <div><h3>First migration walkthrough</h3><p>Try a reversible sample against a disposable database for your engine.</p></div><span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+    <section class="section community-section">
+      <div class="shell community-grid">
+        <div>
+          <h2>Built in the open.</h2>
+          <p>SQL Deploy Studio is MIT-licensed. Report a bug, suggest a workflow, or help improve documentation, accessibility and native engine support.</p>
+        </div>
+        <div class="actions">
+          <a href="https://github.com/tironiluca/sql-deploy-studio" class="button primary">View on GitHub ↗</a>
+          <a href="https://github.com/tironiluca/sql-deploy-studio/discussions" class="button secondary">Join the discussion</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="./"><img src="../public/sql-deploy-icon.svg" alt="" width="32" height="32"><span>SQL Deploy Studio</span></a>
+      <p>Open source · <a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/LICENSE">MIT License</a></p>
+      <div><a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/SECURITY.md">Security</a><a href="https://github.com/tironiluca/sql-deploy-studio/blob/main/CONTRIBUTING.md">Contribute</a></div>
+    </div>
+  </footer>
+</body>
+</html>

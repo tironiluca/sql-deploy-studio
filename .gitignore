@@ -12,6 +12,7 @@ tests/**/TestResults/
 # Node
 web/node_modules/
 web/dist/
+web/pages-dist/
 web/test-results/
 web/playwright-report/
 /artifacts/
