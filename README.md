@@ -12,6 +12,7 @@ in one self-hosted web application. Use it to review database changes before the
 run, promote a reviewed release across environments, investigate differences,
 and keep an auditable deployment history.
 
+**[Website](https://tironiluca.github.io/sql-deploy-studio/)** · **[Try interactive demo](https://tironiluca.github.io/sql-deploy-studio/demo/)** ·
 [Get started](#quick-start) · [Database compatibility](docs/multi-engine.md) ·
 [Documentation](docs/README.md) · [Examples](examples/getting-started/) ·
 [Contribute](CONTRIBUTING.md)
