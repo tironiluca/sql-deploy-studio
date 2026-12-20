@@ -191,6 +191,8 @@
 .query-grid-panel > :not(.query-grid-scroll) { flex-shrink:0 }
 .query-comparison { display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; overflow:auto }
 .query-comparison > :not(.query-grid-scroll, .query-results-empty) { flex-shrink:0 }
+/* Keep at least a header and a pair of rows visible after filtering or resizing. */
+.query-comparison > .query-grid-scroll { min-height:112px; overflow-anchor:none }
 .query-diff-connections { display:flex; align-items:flex-end; gap:6px; padding:6px 8px; background:var(--panel); border-bottom:1px solid var(--studio-line) }
 .query-diff-connections label { display:grid; flex:1; gap:3px; min-width:0; color:var(--muted); font-size:11px }
 .query-diff-connections .select { width:100%; min-height:28px; padding-block:3px; font-size:11px }
@@ -413,6 +415,12 @@
   .query-editor-status > span { gap:5px }
   .query-status-language { margin-left:5px }
   .query-grid-toolbar { gap:4px; padding:4px }
+  /* Use compact metadata columns on phones, retaining horizontal scrolling
+     for wide or long result sets. */
+  .query-diff-table :is(th,td) { min-width:90px; max-width:260px; padding:5px 6px }
+  .query-diff-table :is(th,td):nth-child(-n+2) { min-width:42px; width:42px; padding-inline:4px }
+  .query-diff-table :is(th,td):nth-child(3) { min-width:76px; width:76px }
+
   .query-empty-shortcut { display:block; margin:6px 0 10px }
 }
 
