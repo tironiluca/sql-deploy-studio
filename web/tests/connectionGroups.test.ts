@@ -34,3 +34,29 @@ test('header colors validate strictly and choose readable foregrounds',()=>{
   assert.equal(headerStyle('#000000')?.color,'#FFFFFF')
   assert.equal(headerStyle('red;display:none'),undefined)
 })
+
+
+test('native endpoints keep distinct ports and same-database entries retain independent profile and color',()=>{
+  const entry=(id:string,engine:'sqlserver'|'postgresql'|'mysql',server:string|null,headerColor:string)=>({
+    id,name:id,engine,tags:[],connectionStringMasked:'********',
+    connectionContext:{entryId:id,server,database:'One',profileName:id,headerColor}
+  })
+  const targets=[
+    entry('pg-one','postgresql','host:5432','#FFFFFF'),
+    entry('pg-two','postgresql','HOST:5432','#000000'),
+    entry('pg-other','postgresql','host:5433','#123456'),
+    entry('mysql','mysql','host:3306','#123456'),
+    entry('sql','sqlserver','host,1433','#123456'),
+    entry('no-metadata','mysql',null,'#123456')
+  ]
+  const groups=new Map(groupConnections(targets,true))
+  const pg=groups.get('host:5432')!
+  assert.equal(groups.size,5)
+  assert.deepEqual(pg.map(t=>t.connectionContext.entryId),['pg-one','pg-two'])
+  assert.deepEqual(pg.map(t=>t.connectionContext.profileName),['pg-one','pg-two'])
+  assert.deepEqual(pg.map(t=>headerStyle(t.connectionContext.headerColor)?.color),['#000000','#FFFFFF'])
+  assert.equal(groups.get('host:5433')?.length,1)
+  assert.equal(groups.get('host:3306')?.length,1)
+  assert.equal(groups.get('host,1433')?.length,1)
+  assert.equal(groups.get('Unknown server')?.length,1)
+})

@@ -237,10 +237,13 @@ evidence is still needed for new features and deployment readiness:
 | Recovery and retention | Local API tests cover the encrypted archive format, wrong-passphrase, tamper, traversal and non-empty-destination rejection, key and migration recovery, restore quarantine and hold release, platform-administrator authorization, and retention protection of recoverable runs, references, idempotency keys and other users' history. Still needed: an offline restore on the intended IIS host with its app pool identity, ACLs and key handling; restoring an archive taken by an earlier build; archive size against the real metadata store; and a retention run against production-sized history. |
 
 Use the existing .NET, TypeScript, unit, build, and browser checks relevant to
-each implementation slice. SQL Server integration tests require
-`SQLDEPLOY_TEST_SQL_CONNECTION`; tests that return early without it do not
-establish database transaction, locking, or recovery behavior. Verify actual
-database boundaries on a disposable representative target and record the result.
+each implementation slice. The [P1 qualification runbook](qualification/p1.md)
+links the eleven P1 issues to automated tests and intended-host procedures. SQL
+Server integration tests report explicit skips without
+`SQLDEPLOY_TEST_SQL_CONNECTION`. The isolated LocalDB qualification tier requires
+actual executed passing tests, not skipped cases. Verify actual database boundaries
+on a disposable representative target and record the result; LocalDB does not
+establish intended-host authentication, network or fleet recovery behavior.
 
 Track queue wait, approval wait, validation failures, cancellation outcomes,
 recovery actions, and notification delivery failures. Set numerical service
@@ -249,10 +252,10 @@ targets after measuring the real fleet.
 ## Later scope requiring a concrete need
 
 Revisit server-level objects, permission and SQL Agent job comparison,
-and specialized SQL Server features. PostgreSQL and MySQL currently support
-[connections and interactive queries](query-workspace.md#database-engines).
-Before enabling deployments for either engine, define and test dialect-specific
-batching, transaction boundaries, locking, migration receipts and recovery. Consider application health probes after SQL validation gates.
+and specialized SQL Server features. PostgreSQL and MySQL support native
+connections, queries and deployments; see the [engine compatibility matrix](multi-engine.md)
+for supported operations, dialect-specific transaction boundaries and recovery
+limitations. Representative environment qualification remains outstanding. Consider application health probes after SQL validation gates.
 Optional AI explanations may summarize diffs or propose drafts through the same
 release and approval controls. Multi-tenant hosting and large distributed
 deployments remain conditional platform work.

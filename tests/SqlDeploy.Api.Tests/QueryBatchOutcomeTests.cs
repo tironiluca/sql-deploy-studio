@@ -125,11 +125,11 @@ public sealed class QueryBatchOutcomeTests
         Assert.IsType<BadRequestObjectResult>(await new TargetsController(db, crypto, new SqlExecutor()).Query(target.Id, new("SELECT 1")));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerAssociatesMessagesWithSucceededAndFailedBatchesBeforeStreaming()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         var reported = new List<SqlBatchOutcome>();
         var result = await new SqlExecutor().ExecuteQueryScriptAsync(connection,
             "BEGIN TRAN; PRINT N'First batch';\nGO\nPRINT N'Repeated warning'; PRINT N'Repeated warning'; THROW 50000, 'expected failure', 1;\nGO\nPRINT N'Not executed';",
@@ -143,11 +143,11 @@ public sealed class QueryBatchOutcomeTests
             "An open transaction was rolled back when the script ended. Include COMMIT in the same run to persist it." }, result.Messages);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerReportsCompletedBatchesBeforeFailureAndKeepsOriginalParameterizedErrorLine()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         var sql = "SELECT @value AS Id;\nGO\nSELECT @value AS Id;\nTHROW 50000, 'expected batch failure', 1;\nGO\nSELECT 999;";
         var (bound, parameters) = QuerySqlParameters.Bind(sql, [new("value", "Int")],
             new() { ["value"] = JsonSerializer.SerializeToElement(7) });

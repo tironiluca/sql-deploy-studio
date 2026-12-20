@@ -15,12 +15,12 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed class DeploymentStepSqlTests
 {
-    private static string? Configured=>Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ACommitWhoseClientLosesItsResponseIsRecoveredFromTheSqlReceiptBeforeAnyRetry()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.CommitOnce(Id int); INSERT INTO dbo.CommitOnce VALUES(1);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -42,10 +42,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(1,await target.ScalarAsync("SELECT COUNT(*) FROM dbo.CommitOnce"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AnUncertainExternalStepBlocksDatabaseAliasesUntilAnAuditedManualReview()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_external.sql","-- +migrate Transaction External\nCREATE TABLE dbo.ExternalEffects(Id int);\nGO\nINSERT INTO dbo.MissingTable VALUES(1);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -67,12 +67,12 @@ public sealed class DeploymentStepSqlTests
         Assert.Contains(await verify.AuditEvents.ToListAsync(),entry=>entry.Action=="ReconcileExecution");
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task EarlierStepsOnAFailedTargetStayJournaledAndOnlyUnscopedRunsCompensate(bool reviewed)
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(reviewed,target.ConnectionString);
         fixture.Write("0001_first.sql","-- +migrate Up\nCREATE TABLE dbo.EarlierStep(Id int);\n-- +migrate Down\nDROP TABLE dbo.EarlierStep;");
         fixture.Write("0002_fail.sql","-- +migrate Up\nRAISERROR('stop second step',16,1);\n-- +migrate Down\nSELECT 1;");
@@ -89,10 +89,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(reviewed ? 1 : 0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='EarlierStep'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task MissingRecoverySqlReportsPartialApplicationInsteadOfClaimingRollback()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(false,target.ConnectionString);
         fixture.Write("0001_oneway.sql","CREATE TABLE dbo.OneWayStep(Id int);");
         fixture.Write("0002_fail.sql","RAISERROR('stop second step',16,1);");
@@ -102,10 +102,10 @@ public sealed class DeploymentStepSqlTests
         Assert.DoesNotContain(await verify.DeploymentSteps.ToListAsync(),step=>step.Direction=="Down");
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ASuccessfulCompensationElsewhereCannotHideAnotherTargetsRollbackFailure()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var first=await SqlDatabase.CreateAsync(Configured);await using var second=await SqlDatabase.CreateAsync(Configured);
         using var fixture=new Fixture(false,first.ConnectionString,second.ConnectionString);
         var failName=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(second.ConnectionString).InitialCatalog;
@@ -117,10 +117,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(1,await second.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReceiptHashMismatchCannotBeAcknowledgedAsAnOrdinaryManualReview()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.ProvenCommit(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -134,10 +134,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Null((await review.Deployments.FindAsync(fixture.Deployment.Id))!.ReconciledAtUtc);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SimulatedJournalStepsNeverClaimACommitOrLeaveASqlSideReceipt()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_simulate.sql","CREATE TABLE dbo.SimulatedStep(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -148,10 +148,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name IN('SimulatedStep','__schema_migration_steps','__schema_migrations')"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AHistoricalReceiptDoesNotSilentlyApproveChangedCurrentMigrationHistory()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.HistoryMismatch(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -163,6 +163,38 @@ public sealed class DeploymentStepSqlTests
         await using var review=fixture.Scoped();
         Assert.IsType<ConflictObjectResult>(await fixture.Recovery(review).Reconcile(fixture.Deployment.Id,new("A historical receipt alone does not prove the current history is intact."),default));
         Assert.Null((await review.Deployments.FindAsync(fixture.Deployment.Id))!.ReconciledAtUtc);
+    }
+
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApprovedWorkerExecutesFrozenSqlAfterDraftChangesOrDeletion(bool delete)
+    {
+        await using var first = await SqlDatabase.CreateAsync(Configured);
+        await using var second = await SqlDatabase.CreateAsync(Configured);
+        using var fixture = new Fixture(first.ConnectionString, second.ConnectionString);
+        const string filename = "0001_immutable.sql";
+        const string approved = "CREATE TABLE dbo.ApprovedOnly(Id int); INSERT dbo.ApprovedOnly VALUES(42);";
+        fixture.Write(filename, approved);
+        await fixture.ExecuteAsync(() =>
+        {
+            if (delete) fixture.DeleteDraft(filename);
+            else fixture.Write(filename,"CREATE TABLE dbo.ChangedDraft(Id int);");
+        });
+        foreach (var target in new[]{first,second})
+        {
+            Assert.Equal(42,await target.ScalarAsync("SELECT Id FROM dbo.ApprovedOnly"));
+            Assert.Equal(0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='ChangedDraft'"));
+            Assert.Equal(1,await target.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations WHERE version='0001'"));
+        }
+        await using var verify=fixture.Scoped();
+        var saved=await verify.Deployments.SingleAsync();
+        Assert.Equal(DeploymentStatuses.Succeeded,saved.Status);
+        Assert.NotNull(saved.ReleaseId);
+        Assert.NotNull(saved.PlanId);
+        Assert.Equal(2,await verify.DeploymentSteps.CountAsync(s=>s.State==StepStates.Committed));
+        Assert.All(await verify.DeploymentScripts.Where(s=>s.StepId!=null).ToListAsync(),script=>Assert.DoesNotContain("ChangedDraft",script.Sql));
     }
 
     private sealed class Fixture : IDisposable
@@ -209,10 +241,11 @@ public sealed class DeploymentStepSqlTests
             Store = new DeploymentWorkStore(app, configuration);
         }
         public void Write(string name,string sql){Directory.CreateDirectory(MigrationsPath);File.WriteAllText(Path.Combine(MigrationsPath,name),sql);}
+        public void DeleteDraft(string name)=>File.Delete(Path.Combine(MigrationsPath,name));
         public IReadOnlyList<Migration> Migrations()=>new MigrationParser().Load(MigrationsPath);
         public AppDbContext Scoped(){var db=app.CreateDbContext();if(Scope is not null)db.UseWorkspace(Scope,actor);return db;}
         public DeploymentRecoveryController Recovery(AppDbContext db)=>new(db,crypto,app){ControllerContext=new ControllerContext {HttpContext=new DefaultHttpContext {User=new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name,"Requester")],"Test"))}}};
-        public async Task ExecuteAsync(){
+        public async Task ExecuteAsync(Action? afterApproval = null){
             if (Scope is not null)
             {
                 await using var db = Scoped();
@@ -246,6 +279,7 @@ public sealed class DeploymentStepSqlTests
                     });
                 await db.SaveChangesAsync();
             }
+            afterApproval?.Invoke();
             var attempt=(await Store.ClaimAsync("test",DateTime.UtcNow))!;
             var service=new DeploymentService(Runner,new MigrationParser(),null!,crypto,Store,new DeploymentWorkSignal(),app,new TestWebEnvironment(folder.Path),configuration);
             await service.ExecuteAttemptAsync(attempt,default);await Store.CompleteAsync(attempt.Id,"test");

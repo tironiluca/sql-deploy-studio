@@ -8,7 +8,7 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed class DatabaseCloneScriptTests
 {
-    private static readonly string? Configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
     private readonly DatabaseCloneService service = new(new SchemaCompareService());
 
     private async Task<string> Export(Database source, CloneScriptRequest request)
@@ -31,10 +31,10 @@ public sealed class DatabaseCloneScriptTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CopyAndReplayPreserveTypesIdentityNullsAndDependenciesWhileSourceIsBeingUpdated()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var source = await Database.CreateAsync(Configured);
         await using var destination = await Database.CreateAsync(Configured);
         await using var scripted = await Database.CreateAsync(Configured);
@@ -97,10 +97,10 @@ public sealed class DatabaseCloneScriptTests
         await Assert.ThrowsAsync<SqlException>(() => Replay(scripted, script));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ScriptAppliesMasksAndRollsBackEarlierBatchesWhenSelectedRowsBreakAForeignKey()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var source = await Database.CreateAsync(Configured);
         await using var destination = await Database.CreateAsync(Configured);
         await source.ExecuteAsync("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON");
@@ -132,10 +132,10 @@ public sealed class DatabaseCloneScriptTests
         Assert.Equal(1, await destination.ScalarAsync("SELECT COUNT(*) FROM dbo.Child WHERE Secret=N'X' AND LEN(Payload)=150000"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReadCommittedScriptRecreatesLocalSynonymsAndTheirDependencies()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var source = await Database.CreateAsync(Configured);
         await using var destination = await Database.CreateAsync(Configured);
         var databaseName = new SqlConnectionStringBuilder(source.ConnectionString).InitialCatalog;
@@ -168,13 +168,13 @@ public sealed class DatabaseCloneScriptTests
         Assert.DoesNotContain("ADependent", excludedScript);
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData("[other_database].[dbo].[Example]")]
     [InlineData("[linked_server].[other_database].[dbo].[Example]")]
     [InlineData("[dbo].[MissingObject]")]
     public async Task ScriptReportsSynonymsWithoutACloneableLocalTarget(string target)
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var source = await Database.CreateAsync(Configured);
         await source.ExecuteAsync("CREATE TABLE dbo.Example(Id int);");
         await source.ExecuteAsync($"CREATE SYNONYM dbo.UnavailableAlias FOR {target};");
@@ -183,10 +183,10 @@ public sealed class DatabaseCloneScriptTests
         Assert.Contains("[dbo].[UnavailableAlias]", error.Message);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SnapshotDisabledSourceIsLeftUntouchedAndSchemaOnlyStillWorks()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var source = await Database.CreateAsync(Configured);
         await using var destination = await Database.CreateAsync(Configured);
         await source.ExecuteAsync("CREATE TABLE dbo.Example(Id int); INSERT dbo.Example VALUES(7)");

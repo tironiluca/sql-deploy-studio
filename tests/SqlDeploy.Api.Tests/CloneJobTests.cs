@@ -58,10 +58,11 @@ public sealed class CloneJobTests
         Assert.Throws<InvalidOperationException>(()=>CloneCopyRules.Validate(request with{Masks=[new("dbo","Other","Email","Redact")]}));
         Assert.NotEqual(CloneCopyRules.CreateSpec(request).MaskSalt,CloneCopyRules.CreateSpec(request).MaskSalt);
     }
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlCloneMasksSubsetsValidatesAndRefusesCleanupWithoutItsOwnershipMarker()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var source=await MigrationIntegritySqlTests.Database.CreateAsync(configured);await using var destination=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await source.ExecuteAsync("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON");
         await source.ExecuteAsync("CREATE TABLE dbo.People(Id int PRIMARY KEY,Email nvarchar(100));INSERT dbo.People VALUES(1,N'secret@example.invalid'),(2,N'other@example.invalid');");

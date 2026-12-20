@@ -114,11 +114,11 @@ public sealed class QueryParameterTests
         Assert.IsType<BadRequestObjectResult>(await controller.Run(new([Guid.NewGuid()], "SELECT {{missing}}")));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerExecutesTypedValuesAndQuotedIdentifiers()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var (sql, values) = QuerySqlParameters.Bind("SELECT @text AS {{column}}, @number AS Number, @nullable AS Optional",
             [new("text","NVarChar"),new("column","NVarChar",Identifier:true),new("number","Decimal"),new("nullable","Int",Required:false)],
             new() { ["text"]=Json("O'Brien'; DROP TABLE Users --"),["column"]=Json("Odd]Name"),["number"]=Json("123.45") });
@@ -126,4 +126,22 @@ public sealed class QueryParameterTests
         Assert.Equal("Odd]Name", result.Columns[0]);
         Assert.Equal(new object?[] { "O'Brien'; DROP TABLE Users --",123.45m,null }, Assert.Single(result.Rows));
     }
+
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
+    public async Task SqlServerRoundTripsEverySupportedScalarTypeAndExplicitNull()
+    {
+        await using var database = await MigrationIntegritySqlTests.Database.CreateAsync(SqlServerQualification.Connection);
+        var id = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        var date = new DateTime(2026, 10, 19, 12, 0, 0, DateTimeKind.Unspecified);
+        var (sql, values) = QuerySqlParameters.Bind(
+            "SELECT @int AS IntValue, @big AS BigValue, @decimal AS DecimalValue, @flag AS FlagValue, @text AS TextValue, @guid AS GuidValue, @date AS DateValue, @missing AS MissingValue",
+            [new("int","Int"),new("big","BigInt"),new("decimal","Decimal"),new("flag","Bit"),new("text","NVarChar"),
+             new("guid","UniqueIdentifier"),new("date","DateTime2"),new("missing","NVarChar",Required:false)],
+            new() { ["int"]=Json(int.MaxValue.ToString()),["big"]=Json(long.MaxValue.ToString()),["decimal"]=Json("123456789.125"),
+                ["flag"]=Json("true"),["text"]=Json("Unicode café 日本"),["guid"]=Json(id.ToString()),["date"]=Json(date.ToString("O")),["missing"]=Json(null) });
+        var result = await new SqlExecutor().ExecuteQueryAsync(database.ConnectionString, sql, values);
+        Assert.Equal(new object?[] { int.MaxValue, long.MaxValue, 123456789.125m, true, "Unicode café 日本", id, date, null }, Assert.Single(result.Rows));
+    }
+
 }

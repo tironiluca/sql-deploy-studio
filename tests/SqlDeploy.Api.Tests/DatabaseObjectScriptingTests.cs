@@ -7,7 +7,7 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed class DatabaseObjectScriptingTests
 {
-    private static string? Configured => Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
 
     private static DatabaseObjectDetailView Item(string type, string definition, string schema = "dbo", string name = "Example",
         bool ansiNulls = true, bool quotedIdentifier = true, bool truncated = false)
@@ -80,10 +80,10 @@ public sealed class DatabaseObjectScriptingTests
     public void OnlyTheFourDocumentedActionsAreAccepted(string action, bool expected)
         => Assert.Equal(expected, DatabaseObjectScripting.IsAction(action));
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task TheCatalogSeparatesRoutinesAndListsTypesAndSynonymsAndGeneratedScriptsRunBack()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
         await database.ExecuteAsync("CREATE TABLE dbo.Orders (Id int NOT NULL);");
         await database.ExecuteAsync("CREATE TYPE dbo.Email FROM nvarchar(200) NOT NULL;");

@@ -9,11 +9,11 @@ namespace SqlDeploy.Api.Tests;
 // uniquely named database, regardless of the configured connection's catalog.
 public sealed class SchemaCompareSqlIntegrationTests
 {
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task WideningQueueIdentityPreservesItsCounterAndAddsTheReplyForeignKey()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_IdentityChanges_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -74,11 +74,11 @@ public sealed class SchemaCompareSqlIntegrationTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ComputedColumnsAndConstraintStatesRoundTripAndFailedReplacementRollsBack()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_TableChanges_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -135,11 +135,11 @@ public sealed class SchemaCompareSqlIntegrationTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReorderPreservesRowsIdentityConstraintsIndexesAndRollsBackUnsupportedTables()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_ReorderTests_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -238,11 +238,11 @@ public sealed class SchemaCompareSqlIntegrationTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReorderPreservesCharacterAliasTypesAndColumnCollations()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_ReorderCollation_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -297,11 +297,11 @@ public sealed class SchemaCompareSqlIntegrationTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task UpdateReplacesRelatedKeysLateAndRollsBackWhenExistingRowsFailValidation()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_KeyChanges_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -357,11 +357,11 @@ public sealed class SchemaCompareSqlIntegrationTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task UpdateAppliesColumnDefaultsAndRestoresTheOriginalDefaultOnFailure()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_DefaultChanges_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();

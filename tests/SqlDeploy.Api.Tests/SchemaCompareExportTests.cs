@@ -105,11 +105,11 @@ public sealed class SchemaCompareExportTests : IDisposable
     }
 
     // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and drops only its own uniquely named databases.
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ALiveDatabaseIsReadNextToWhatTheCompareCaptured()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_Export_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();

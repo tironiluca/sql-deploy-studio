@@ -168,12 +168,12 @@ public sealed class SchemaCompareDependencyTests
             "CREATE SCHEMA app;\nGO\nCREATE TABLE app.T (Id int NOT NULL PRIMARY KEY);", new[] { "Schema||app" }, new[] { "schema-not-empty" } },
     };
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [MemberData(nameof(Scenarios))]
     public async Task TheAnalysisPredictsWhatSqlServerDoes(string name, string sourceSql, string destinationSql, string[]? keys, string[] expectedBlocked)
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         await using var databases = await TestDatabases.CreateAsync(configured, 2);
         await databases.RunAsync(0, sourceSql); await databases.RunAsync(1, destinationSql);
 
@@ -192,11 +192,11 @@ public sealed class SchemaCompareDependencyTests
         else await Assert.ThrowsAsync<SqlException>(() => databases.RunAsync(1, result.Script));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AForeignKeyAddedAfterTheSchemaWasReadDoesNotStopTheDrop()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         await using var databases = await TestDatabases.CreateAsync(configured, 2);
         await databases.RunAsync(0, "SELECT 1;");
         await databases.RunAsync(1, "CREATE TABLE dbo.Parent (Id int NOT NULL PRIMARY KEY, Name nvarchar(10) NULL); CREATE TABLE dbo.Late (Id int NOT NULL PRIMARY KEY, ParentId int NULL);");
@@ -213,11 +213,11 @@ public sealed class SchemaCompareDependencyTests
         Assert.Equal("1", await databases.ScalarAsync(1, "SELECT COUNT(*) FROM dbo.Late;"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task TheDataLossCheckStopsTheScriptBeforeAnythingChangesAndLetsAnEmptyTableGo()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         await using var databases = await TestDatabases.CreateAsync(configured, 2);
         await databases.RunAsync(0, "CREATE TABLE dbo.Fresh (Id int NOT NULL PRIMARY KEY);");
         await databases.RunAsync(1, "CREATE TABLE dbo.Old (Id int NOT NULL PRIMARY KEY); INSERT dbo.Old VALUES (1);");

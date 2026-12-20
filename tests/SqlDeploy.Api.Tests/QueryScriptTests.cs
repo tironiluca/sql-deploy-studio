@@ -80,11 +80,11 @@ public sealed class QueryScriptTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new TargetsController(db, crypto, new SqlExecutor()).Query(target.Id, new("EXEC dbo.Example")));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerRunsProceduresLocalVariablesMultipleResultsAndMessagesAcrossBatches()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         const string sql = """
             CREATE PROCEDURE #Example @input int AS
             BEGIN
@@ -112,11 +112,11 @@ public sealed class QueryScriptTests
         Assert.Contains("Finished procedure", result.Messages);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerKeepsParameterizedTemporaryTablesAndDatabaseContextAcrossBatches()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         const string script = """
             SELECT @number AS Amount, @text AS Label, @optional AS Optional INTO #Values;
             USE tempdb;
@@ -132,11 +132,11 @@ public sealed class QueryScriptTests
         Assert.Equal("tempdb", Assert.Single(result.ResultSets[1].Rows)[0]);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerInteractiveEndpointsReturnEveryResultSetWithoutSemicolons()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         using var app = new TestAppDb(); await using var db = app.CreateDbContext();
         var crypto = TestAppDb.NewCrypto();
         var target = new Target { Name = "Script target", EncryptedConnectionString = crypto.Encrypt(connection) };
@@ -154,15 +154,15 @@ public sealed class QueryScriptTests
         Assert.Equal(4, Assert.Single(single.ResultSets[1].Rows)[0]);
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData("COMMIT;", 1, false)]
     [InlineData("ROLLBACK;", 0, false)]
     [InlineData("", 0, true)]
     [InlineData("THROW 50000, 'expected script failure', 1;", 0, true)]
     public async Task SqlServerHonorsTransactionControlAndReturnsPartialResults(string ending, int expectedRows, bool cleanupNotice)
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         var table = "[dbo].[QueryScript_" + Guid.NewGuid().ToString("N") + "]";
         var executor = new SqlExecutor();
         try {
@@ -176,15 +176,15 @@ public sealed class QueryScriptTests
         } finally { await executor.ExecuteQueryScriptAsync(connection, $"DROP TABLE IF EXISTS {table}"); }
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(0)]
     [InlineData(1000)]
     [InlineData(1001)]
     [InlineData(2501)]
     public async Task SqlServerSelectReturnsAllRows(int rowCount)
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         const string query = """
             WITH Numbers AS (
                 SELECT 1 AS Id WHERE @count > 0
@@ -200,11 +200,11 @@ public sealed class QueryScriptTests
         Assert.False(result.Truncated);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerQueryAndComparisonEndpointsReturnMoreThanOneThousandRows()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         using var app = new TestAppDb(); await using var db = app.CreateDbContext();
         var crypto = TestAppDb.NewCrypto();
         var first = new Target { Name = "First", EncryptedConnectionString = crypto.Encrypt(connection) };
@@ -225,11 +225,11 @@ public sealed class QueryScriptTests
         });
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerReturnsAllScriptRowsAndStopsAfterAnError()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         var table = "[dbo].[QueryScript_" + Guid.NewGuid().ToString("N") + "]";
         var executor = new SqlExecutor();
         try {

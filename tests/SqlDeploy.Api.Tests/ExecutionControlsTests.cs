@@ -10,7 +10,7 @@ namespace SqlDeploy.Api.Tests;
 // SQLDEPLOY_TEST_SQL_CONNECTION and only use their own disposable databases.
 public sealed class ExecutionControlsTests
 {
-    private static string? Configured => Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
 
     private static IConfiguration Config(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value)).Build();
@@ -133,10 +133,10 @@ public sealed class ExecutionControlsTests
 
     // ---- Real SQL Server ----
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task LargeResultSetsAreBoundedAndReportTruncation()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
         var executor = new SqlExecutor(Config(("Deployment:MaxOutputRowsPerStep", "50")));
 
@@ -149,10 +149,10 @@ public sealed class ExecutionControlsTests
         Assert.Equal("SQL completed successfully.", result.Output[^2]);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task UnusualColumnTypesAreFormattedAndOversizedValuesAreShortened()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
 
         var executor = new SqlExecutor();
@@ -177,12 +177,12 @@ public sealed class ExecutionControlsTests
         Assert.Contains(wide.Output, line => line.Contains("truncated by configured"));
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(1, false)]
     [InlineData(2, true)]
     public async Task ServerLimitsHoldLaterRunsOnTheSameServerUntilThereIsCapacity(int limit, bool secondRunsAlongside)
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var first = await SqlDatabase.CreateAsync(Configured);
         await using var second = await SqlDatabase.CreateAsync(Configured);
         using var slow = new TempFolder(); using var quick = new TempFolder();
@@ -210,10 +210,10 @@ public sealed class ExecutionControlsTests
     // sees a lost transaction, so the step is held for reconciliation even though
     // the server rolled an atomic script back. Nothing may run on the database
     // again until a person has reviewed it.
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CancellingAnAtomicMigrationMidCommandLeavesNoChangesButHoldsTheDatabaseForReconciliation()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0001_slow.sql", "CREATE TABLE dbo.NeverCommitted(Id int); WAITFOR DELAY '00:00:20';");
@@ -234,10 +234,10 @@ public sealed class ExecutionControlsTests
         Assert.Contains("unresolved", blocked.Message);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CancellingAnExternalMigrationMidCommandKeepsItsEarlierEffectsAndHoldsTheDatabaseForReconciliation()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0001_external.sql", string.Join(Environment.NewLine, "-- +migrate Transaction External", "CREATE TABLE dbo.PartlyDone(Id int);", "GO", "WAITFOR DELAY '00:00:20';"));
@@ -257,10 +257,10 @@ public sealed class ExecutionControlsTests
         Assert.Contains("unresolved", blocked.Message);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CancellingBetweenMigrationsStopsCleanlyAndTheDatabaseIsNotBlocked()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await SqlDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0001_first.sql", "CREATE TABLE dbo.First(Id int);");

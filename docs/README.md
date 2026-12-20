@@ -36,6 +36,7 @@ This folder collects topic-based docs that go deeper than the root
 | [dashboard.md](dashboard.md) | Scoped personal/project dashboard summaries and explicitly requested profile health probes |
 | [drift-policies.md](drift-policies.md) | Declared environment baselines, exact expiring decisions and reviewed remediation releases |
 | [notifications.md](notifications.md) | Teams/Slack/webhook and email alerts: events, configuration and delivery behaviour |
+| [P1 qualification runbook](qualification/p1.md) | Automated SQL Server checks, intended-host acceptance procedures and redacted evidence |
 | [feature-roadmap.md](feature-roadmap.md) | Remaining implementation work: ownership transfers, data synchronization, delivery integration, schema polling qualification, and operations |
 | [openapi.json](openapi.json) | Generated OpenAPI spec (import into Postman/Insomnia, or view via Swagger UI in dev) |
 

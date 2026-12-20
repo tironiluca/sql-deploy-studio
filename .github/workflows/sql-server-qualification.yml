@@ -1,0 +1,53 @@
+name: P1 SQL Server qualification
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'tests/**'
+      - 'scripts/test-sql-server-qualification.ps1'
+      - '.github/workflows/sql-server-qualification.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'tests/**'
+      - 'scripts/test-sql-server-qualification.ps1'
+      - '.github/workflows/sql-server-qualification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p1-sql-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sql-server:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install pinned Microsoft SqlPackage
+        shell: pwsh
+        run: dotnet tool install Microsoft.SqlPackage --tool-path "$env:RUNNER_TEMP/sqlpackage" --version 170.6.60
+      - name: Run real-engine P1 tests on an isolated LocalDB instance
+        shell: pwsh
+        run: ./scripts/test-sql-server-qualification.ps1 -UseLocalDb -SqlPackagePath "$env:RUNNER_TEMP/sqlpackage/sqlpackage.exe"
+      - name: Upload qualification counts (no raw SQL or connections)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p1-sql-server-qualification
+          path: |
+            artifacts/sql-server-qualification/**/summary.json
+            artifacts/sql-server-qualification/**/engine.json
+            artifacts/sql-server-qualification/**/exporters.json
+          if-no-files-found: warn
+          retention-days: 14
