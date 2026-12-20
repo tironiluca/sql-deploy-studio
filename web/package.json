@@ -8,7 +8,8 @@
     "preview": "vite preview --port 5173",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "build:pages": "vite build --config vite.pages.config.ts"
   },
   "dependencies": {
     "@microsoft/signalr": "^8.0.0",
