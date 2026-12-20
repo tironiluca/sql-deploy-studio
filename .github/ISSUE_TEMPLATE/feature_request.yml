@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a workflow or capability that would help your team
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case and problem
+      description: What are you trying to accomplish today, and where does the current app fall short?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired workflow and what success would look like.
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database engine(s)
+      multiple: true
+      options:
+        - SQL Server / Azure SQL
+        - PostgreSQL
+        - MySQL
+        - Engine-independent
+  - type: textarea
+    id: considerations
+    attributes:
+      label: Alternatives, constraints and safety considerations
+      description: Mention approval, access control, data-loss or rollback implications if relevant.
