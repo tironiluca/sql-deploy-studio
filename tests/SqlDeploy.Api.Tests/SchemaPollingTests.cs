@@ -232,6 +232,88 @@ public sealed class SchemaPollingTests
         Assert.Contains("selected object types changed", message);
     }
 
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
+    public async Task ScheduledLiveCapturePublishesOnlyItsScopeAndStopsAfterProfileRevocation()
+    {
+        await using var database = await MigrationIntegritySqlTests.Database.CreateAsync(SqlServerQualification.Connection);
+        await database.ExecuteAsync("CREATE TABLE dbo.PollFixture (Id int NOT NULL PRIMARY KEY);");
+        await database.ExecuteAsync("CREATE VIEW dbo.PollView AS SELECT Id FROM dbo.PollFixture;");
+        await using var fixture = await PollingFixture.CreateAsync();
+        await fixture.UseLocalGitAsync();
+
+        var actor = new AppUser { IdentityKey = "test:poll-owner", DisplayName = "Poll owner" };
+        var project = new Project { Name = "Live polling fixture" };
+        var scope = "project:" + project.Id;
+        var target = new Target { WorkspaceId=scope, Name="Sample DB", EncryptedConnectionString="" };
+        var profile = new ConnectionProfile { WorkspaceId=scope, TargetId=target.Id, OwnerUserId=actor.Id,
+            Name="A disposable SQL profile", EncryptedSecret=fixture.Crypto.Encrypt(database.ConnectionString), AllowBackgroundUse=true };
+        var credential = new RepositoryCredential { WorkspaceId=scope, OwnerUserId=actor.Id, RepositoryUrl=PollingFixture.RemoteUrl,
+            EncryptedSecret=fixture.Crypto.Encrypt("synthetic-live-test-pat"), AllowBackgroundUse=true };
+        var task = new SchemaPollingTask { WorkspaceId=scope, ActorUserId=actor.Id, TargetId=target.Id, Enabled=true,
+            NextDueAtUtc=DateTime.UtcNow.AddMinutes(-1), PollIntervalMinutes=15, RepositoryUrl=PollingFixture.RemoteUrl,
+            Branch="schema-history", RepositoryCredentialId=credential.Id, CreatedBy="Poll owner",
+            ProfileBindingsJson=JsonSerializer.Serialize(new[]{ new ProfileBinding(target.Id, profile.Id, profile.Revision, target.Revision) }),
+            OptionsJson=JsonSerializer.Serialize(new SchemaPollingOptions(["Table"]).Validate()) };
+        await using (var db=fixture.CreateDbContext())
+        {
+            db.AddRange(actor, project, new ProjectMembership { ProjectId=project.Id, UserId=actor.Id, Permissions=WorkspacePermission.All },
+                target, profile, credential, task);
+            await db.SaveChangesAsync();
+        }
+        // Use the real capture constructor, not the fixture's injected snapshot reader.
+        using var worker=new SchemaPollingWorker(fixture,fixture.Crypto,fixture.Configuration,NullLogger<SchemaPollingWorker>.Instance);
+        const string branch="schema-history";
+        await worker.ProcessDueTasksAsync(default);
+        var first=Assert.Single(await fixture.ReadRunsAsync(task.Id));
+        await fixture.WaitForAsync(first.Id,r=>r.Status=="Published",TimeSpan.FromSeconds(45));
+        Assert.Equal(1,(await fixture.ReadRunAsync(first.Id)).ObjectCount);
+        var files=await fixture.GitAsync(fixture.RemotePath,"ls-tree","-r","--name-only",branch);
+        Assert.Contains("Table/dbo.PollFixture.sql",files);
+        Assert.DoesNotContain("PollView",files);
+
+        await database.ExecuteAsync("ALTER VIEW dbo.PollView AS SELECT Id, 1 AS Marker FROM dbo.PollFixture;");
+        var unchanged=await worker.RunNowAsync(task.Id,default);
+        await fixture.WaitForAsync(unchanged,r=>r.Status=="NoChange",TimeSpan.FromSeconds(45));
+
+        await database.ExecuteAsync("ALTER TABLE dbo.PollFixture ADD Quantity int NULL;");
+        var changed=await worker.RunNowAsync(task.Id,default);
+        await fixture.WaitForAsync(changed,r=>r.Status=="Published",TimeSpan.FromSeconds(45));
+        var captured=await fixture.ReadRunAsync(changed);
+        Assert.Equal(1,captured.ChangedCount);
+        Assert.True(captured.OutOfBand);
+        var script=await fixture.GitAsync(fixture.RemotePath,"show",branch+":schemas/Sample DB/Table/dbo.PollFixture.sql");
+        Assert.Contains("Quantity",script);
+        Assert.DoesNotContain("synthetic-live-test-pat",script);
+
+        await using(var db=fixture.CreateDbContext())
+        {
+            (await db.SchemaPollingTasks.FindAsync(task.Id))!.OptionsJson=JsonSerializer.Serialize(new SchemaPollingOptions(["View"]).Validate());
+            await db.SaveChangesAsync();
+        }
+        var revised=await worker.RunNowAsync(task.Id,default);
+        await fixture.WaitForAsync(revised,r=>r.Status=="Published",TimeSpan.FromSeconds(45));
+        var revision=await fixture.ReadRunAsync(revised);
+        Assert.Equal("Scope",revision.BaselineRevision);
+        Assert.False(revision.OutOfBand);
+        var commits=await fixture.GitAsync(fixture.RemotePath,"rev-list","--count",branch);
+
+        await using(var db=fixture.CreateDbContext())
+        {
+            (await db.ConnectionProfiles.FindAsync(profile.Id))!.AllowBackgroundUse=false;
+            await db.SaveChangesAsync();
+        }
+        var revoked=await worker.RunNowAsync(task.Id,default);
+        await fixture.WaitForAsync(revoked,r=>r.Status=="Failed",TimeSpan.FromSeconds(45));
+        var rejected=await fixture.ReadRunAsync(revoked);
+        Assert.Null(rejected.CommitHash);
+        Assert.Null(rejected.CaptureJson);
+        Assert.Null(rejected.RetryAtUtc);
+        Assert.Contains("grant",rejected.Error!,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(database.ConnectionString,rejected.Error!,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(commits,await fixture.GitAsync(fixture.RemotePath,"rev-list","--count",branch));
+    }
+
     [Fact]
     public async Task InitialPublicationFailurePersistsPendingAndCanRetryWithoutRestart()
     {
@@ -1166,10 +1248,10 @@ public sealed class SchemaPollingTests
             await db.SaveChangesAsync();
         }
 
-        public async Task WaitForAsync(Guid id, Func<SchemaPollingRun, bool> condition)
+        public async Task WaitForAsync(Guid id, Func<SchemaPollingRun, bool> condition, TimeSpan? timeout = null)
         {
             var timer = Stopwatch.StartNew();
-            while (timer.Elapsed < TimeSpan.FromSeconds(10))
+            while (timer.Elapsed < (timeout ?? TimeSpan.FromSeconds(10)))
             {
                 if (condition(await ReadRunAsync(id))) return;
                 await Task.Delay(20);
