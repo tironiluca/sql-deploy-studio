@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName='LocalDb')][switch]$UseLocalDb,
     [Parameter(Mandatory, ParameterSetName='External')][switch]$ConfirmDisposableTarget,
+    [string]$SqlPackagePath,
     [string]$ResultsDirectory = (Join-Path $PSScriptRoot '../artifacts/sql-server-qualification')
 )
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,8 @@ $run = New-Item -ItemType Directory -Path (Join-Path $ResultsDirectory ([Guid]::
 $trx = Join-Path $run.FullName 'qualification.trx'
 $instance = 'SqlDeployP1_' + [Guid]::NewGuid().ToString('N').Substring(0,12)
 $previousConnection = $env:SQLDEPLOY_TEST_SQL_CONNECTION
+$previousReportDirectory = $env:SQLDEPLOY_QUALIFICATION_REPORT_DIRECTORY
+$previousSqlPackage = $env:SQLDEPLOY_TEST_SQLPACKAGE
 $created = $false
 $locationPushed = $false
 try {
@@ -34,10 +37,16 @@ try {
         $env:SQLDEPLOY_TEST_SQL_CONNECTION = "Server=(localdb)\$instance;Database=master;Integrated Security=true;TrustServerCertificate=true"
     }
 
+    $env:SQLDEPLOY_QUALIFICATION_REPORT_DIRECTORY = $run.FullName
+    if ($SqlPackagePath) {
+        $env:SQLDEPLOY_TEST_SQLPACKAGE = (Resolve-Path -LiteralPath $SqlPackagePath).Path
+        if (-not (Test-Path -LiteralPath $env:SQLDEPLOY_TEST_SQLPACKAGE -PathType Leaf)) { throw 'SqlPackage path is not a trusted executable file.' }
+    }
     # The trait excludes ordinary mocked tests. Select the P1 SQL Server cases;
     # all other opt-in cases can also be run separately with Qualification=SqlServer.
     $classes = @('SqlServerP1QualificationTests','QueryParameterTests','ExecutionControlsTests','MigrationIntegritySqlTests','DeploymentStepSqlTests','FleetSqlIntegrationTests','SchemaPollingTests')
     $filter = 'Qualification=SqlServer&(' + (($classes | ForEach-Object { "FullyQualifiedName~.$_." }) -join '|') + ')'
+    if ($SqlPackagePath) { $filter = "($filter)|Qualification=SqlPackage" }
     Push-Location $repo
     $locationPushed = $true
     & dotnet test tests/SqlDeploy.Api.Tests -c Release --filter $filter --results-directory $run.FullName --logger 'trx;LogFileName=qualification.trx'
@@ -56,12 +65,20 @@ try {
     # Guard against a mistyped filter, lost fixture or a skip being mistaken for success.
     # This floor is intentionally conservative; all actual discovered results must pass.
     $qualified = $testExit -eq 0 -and $total -ge 25 -and $executed -eq $total -and $passed -eq $total -and $failed -eq 0 -and $notExecuted -eq 0
+    $engineFile = Join-Path $run.FullName 'engine.json'
+    $exportersFile = Join-Path $run.FullName 'exporters.json'
+    $engine = $null
+    if (Test-Path -LiteralPath $engineFile -PathType Leaf) { $engine = Get-Content -LiteralPath $engineFile -Raw | ConvertFrom-Json }
+    if (-not $engine -or $engine.productVersion -notmatch '^\d+(\.\d+){1,3}$' -or [int]$engine.engineEdition -lt 1) { $qualified = $false }
+    if ($SqlPackagePath -and -not (Test-Path -LiteralPath $exportersFile -PathType Leaf)) { $qualified = $false }
     $commit = (& git rev-parse HEAD).Trim()
     $summary = [ordered]@{
         format = 'sql-deploy-p1-sql-server-qualification-v1'
         commit = $commit
         fixture = $(if ($UseLocalDb) { 'isolated-localdb' } else { 'operator-designated-disposable-sql-server' })
         testScope = 'P1 SQL Server integration cases (not intended-host qualification)'
+        engine = $engine
+        exporterComparisonRequested = [bool]$SqlPackagePath
         collectedAtUtc = [DateTime]::UtcNow.ToString('O')
         total = $total
         executed = $executed
@@ -79,6 +96,8 @@ try {
 finally {
     if ($locationPushed) { Pop-Location }
     $env:SQLDEPLOY_TEST_SQL_CONNECTION = $previousConnection
+    $env:SQLDEPLOY_QUALIFICATION_REPORT_DIRECTORY = $previousReportDirectory
+    $env:SQLDEPLOY_TEST_SQLPACKAGE = $previousSqlPackage
     if ($created) {
         & $localDb stop $instance -k | Out-Null
         & $localDb delete $instance | Out-Null
