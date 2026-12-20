@@ -1,68 +1,101 @@
-# SQL Deploy
+# SQL Deploy Studio
+
+**Open-source database deployment and management for SQL Server, PostgreSQL and MySQL.**
+
+[![Database engine integration](https://github.com/tironiluca/sql-deploy-studio/actions/workflows/multi-engine.yml/badge.svg?branch=main)](https://github.com/tironiluca/sql-deploy-studio/actions/workflows/multi-engine.yml)
+[![Windows standalone smoke](https://github.com/tironiluca/sql-deploy-studio/actions/workflows/standalone-smoke.yml/badge.svg)](https://github.com/tironiluca/sql-deploy-studio/actions/workflows/standalone-smoke.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+SQL Deploy Studio brings versioned SQL migrations, approval workflows, schema
+and data comparison, a query workspace, and fleet-wide drift monitoring together
+in one self-hosted web application. Use it to review database changes before they
+run, promote a reviewed release across environments, investigate differences,
+and keep an auditable deployment history.
+
+[Get started](#quick-start) · [Database compatibility](docs/multi-engine.md) ·
+[Documentation](docs/README.md) · [Examples](examples/getting-started/) ·
+[Contribute](CONTRIBUTING.md)
+
+![SQL Deploy Studio query workspace comparing results from sample development and testing databases](docs/screenshots/query-comparison.png)
+
+*Actual application UI captured with synthetic browser-test data. See the [mobile layout](docs/screenshots/query-comparison-mobile.png).*
+
+## What you can do
+
+| Workflow | Features |
+| --- | --- |
+| Review and deploy | Versioned Up/Down SQL, immutable release plans, approvals, dry runs, scheduled execution, staged rollouts, recovery and live logs |
+| Explore and query | Object explorer, native SQL editor, typed parameters, saved queries, key-based result comparison and reviewable update scripts |
+| Compare schemas | Catalog snapshots, schema differences, migration drafts, scheduled Git export and drift reporting |
+| Manage a database fleet | Migration status matrix, baseline comparison, sandbox verification and impact analysis |
+| Prepare test data | Reference-data comparison, reviewed changes, disposable database clones, and supported masking and lifecycle controls |
+| Work as a team | Personal/project workspaces, scoped credentials, role-based approval, automation API and notification integrations |
+
+Read the [detailed feature reference](docs/features.md) for individual workflows.
+
+## Supported databases
+
+| Engine | Native SQL & queries | Deployments | Schema / fleet / data tools |
+| --- | --- | --- | --- |
+| SQL Server / Azure SQL | Yes | Yes | Yes |
+| PostgreSQL | Yes | Yes | Native, supported objects and types |
+| MySQL | Yes | Yes | Native, supported objects and types |
+
+This is **not** a SQL dialect translator or a cross-engine database migration tool.
+Keep a deployment or comparison on one engine. PostgreSQL supports transactional
+migrations where compatible; MySQL DDL requires explicit External mode because
+it can implicitly commit. See the [full compatibility matrix](docs/multi-engine.md)
+for dry-run behavior, supported objects and clone limitations.
 
 ## Quick start
 
-For local use on Windows x64, extract the standalone ZIP and run `SqlDeploy.Api.exe`.
-It opens the bundled app in your default browser. Standalone mode requires no
-Active Directory, IIS, or separate frontend server. See [standalone hosting](docs/standalone.md)
-to build the package and configure SQL Server connections.
+### Windows (local, easiest)
 
-For Android, use the [hosted browser setup](docs/android.md) with HTTPS and
-OpenID Connect. The server runs the databases' client drivers. Phones use a
-touch SQL editor with native selection and a compact toolbar.
+1. Check [Releases](https://github.com/tironiluca/sql-deploy-studio/releases) for a Windows x64 package. Choose a version that includes the features you need, or build the current source below.
+2. Extract the complete ZIP and run `SqlDeploy.Api.exe`. The app opens in your browser on loopback; no IIS or Active Directory required.
+3. Add a connection to a disposable SQL Server, PostgreSQL or MySQL database.
+4. Follow the [first migration walkthrough](examples/getting-started/) using sample SQL for your engine.
 
-Shared hosting defaults to Windows Integrated Authentication and configured
-directory groups. For IIS setup, see [IIS hosting](docs/iis-hosting.md).
+To build from source, install the .NET 10 SDK, Node.js 22+ and PowerShell 7.4+:
 
-For local development with Docker Compose:
-
-1. Copy `.env.example` to `.env`.
-2. Set `MSSQL_SA_PASSWORD` to a strong local SQL Server password.
-3. Set `SQLDEPLOY_ENCRYPTION_KEY` to a base64-encoded 32-byte key. Generate one with `openssl rand -base64 32` and keep it stable for the lifetime of the app database.
-4. Set `SQLDEPLOY_REQUIRED_GROUP` and `SQLDEPLOY_ADMINISTRATOR_GROUP` to Windows groups from your environment. See the [authentication configuration](docs/security.md#authentication--authorization--windows-integrated-auth).
-
-```bash
-docker compose up --build
+```powershell
+git clone https://github.com/tironiluca/sql-deploy-studio.git
+cd sql-deploy-studio
+pwsh -File .\scripts\publish-standalone.ps1
 ```
-- Web UI: http://localhost:5173
-- API: http://localhost:8080 (Swagger in dev)
 
-## Features
-- **Database engines**: SQL Server (including Azure SQL), PostgreSQL and MySQL support saved connections, native queries, deployments, schema capture and comparison, fleet checks, reference data and disposable clone workflows. Engine-specific rules apply; see the [compatibility matrix](docs/multi-engine.md).
-- **User workspaces and projects**: private connections, optional project sharing, personal and service credential profiles, project roles, scoped history and live logs, account settings, saved queries, and opt-in query history. Existing resources move into a restricted Legacy workspace, and existing Git Sync tasks need their background grants reviewed. Read the [upgrade and workspace guide](docs/workspaces.md) before deploying this change.
-- **Reusable query assets**: typed data parameters, separately quoted identifiers, personal/project snippets, and named account comparison presets. Saved assets and query history retain definitions without entered values; see [workspaces.md](docs/workspaces.md#typed-query-parameters-and-comparison-presets).
-- Grouped sidebar navigation for Workspace, Deployments, Schema & data, and Administration. Collapse it for more workspace; on smaller screens, open the navigation drawer from the menu button. Every page supports a direct `#page` link and browser back/forward navigation.
-- Local Windows sessions, shared Windows authentication and opt-in [OpenID Connect](docs/android.md). See [authentication](docs/security.md).
-- AES-256-GCM encryption for stored target credentials. Standalone mode protects its key with Windows DPAPI. Shared hosting reads the key from `SQLDEPLOY_ENCRYPTION_KEY`.
-- Add a SQL Server connection in **Available Connections** by entering its address and authentication details. Discover databases on SQL Server, Azure SQL Database, or Azure SQL Managed Instance, select a database, or leave it blank to use the login default. Pasting a connection string is also supported. Editing with a blank replacement keeps the stored credential. Deletion retains deployment history and schema snapshots; remove dependent Git Sync tasks and finish or reject unfinished deployments first. See [server setup and discovery](docs/workspaces.md#server-setup-and-database-discovery).
-- Dry runs (compile-only / transaction) + Apply + Rollback
-- Apply/Rollback require approval before they run (**Approvals** tab)
-- Staged rollout across environments — e.g. Dev → QA → Prod — where each stage only unblocks once the previous one succeeds (**Pipelines** tab)
-- Compensating rollback if any target fails during Apply
-- Live logs via SignalR, plus persisted deployment history (History tab / `GET /api/deployments`). The execution panel keeps status and controls visible above **Connections**, **Logs**, **Review & evidence**, and **Recovery** tabs. Filter connection outcomes, open a connection's logs, search by message or level, and follow the latest entries. Choose **Review & evidence → View SQL scripts** to inspect saved SQL per connection, including rollback and dry-run attempts. Script text survives migration file changes; older deployments have no saved SQL. Interrupted runs link directly to the recovery journal; switching tabs preserves review drafts.
-- Upload `.sql` files or paste and edit SQL from the clipboard before deployment (**Deploy** tab). Use **Adapt for deployment** to rewrite a leading `USE` and transaction handling, then review and save the result. `GO` batch separators are supported. See the [adaptation walkthrough](docs/migrations.md#adapting-a-script-that-manages-its-own-transactions).
-- **Migration Scripts** tab: create or import SQL, use **Adapt for deployment** in the New/Edit popup, group scripts by topic and version group, order by numeric step, and edit metadata individually or in bulk. Projects can copy selected scripts from your personal workspace in Migration Scripts or Deploy. Search and preview scripts, open a selection in Deploy, and delete after confirmation. Stable migration IDs preserve history; concurrent SQL and metadata changes are detected. See [docs/migrations.md](docs/migrations.md#managing-migration-scripts).
-- Duplicate one or many personal connections into a project while keeping the originals. Copies retain your personal credential profiles with background use off; project management permission is required. See [docs/workspaces.md](docs/workspaces.md#sharing-and-existing-history).
-- Compare two SQL Server schemas with per-object line diffs and build a reviewable source-to-destination update script (**Schema Compare** tab). Include or exclude schemas, tables (columns, keys, checks, FKs, and conventional indexes), views, stored procedures, functions, triggers, sequences, synonyms, alias types, and table types; the selected object scope is saved in the user's browser preferences. Case, whitespace, comments, and a default-schema qualifier can be ignored independently. Auto-generated constraint names (`PK__Orders__3213E83F…`), which differ in every database, can be marked as ignored from a table's diff; the choice is saved for all users and applied to later compares and update scripts. Alternatively the same diff can generate a reviewable `sp_rename` script per database that gives each pair one chosen name, so the databases genuinely match (nothing is run from the page).
-- Schedule unattended schema captures and publish object-level changes to Git; setup and API details are in [docs/schema-polling.md](docs/schema-polling.md).
-- In **Schema Compare**, rename all matching keys with different names using editable suggested names (`PK_Orders`, `FK_Orders_UserId`, etc.), or reorder table columns to match the other side. Choose source or destination; generate a rename script for each side with the same proposals to align both databases. Actions work for one table or the selected tables and generate reviewable scripts. Column reordering rebuilds ordinary tables transactionally while preserving data and supported dependencies; unsupported metadata requires a dedicated migration. See [API details and limitations](docs/api-reference.md#match-keys-and-column-order-schema-compare).
-- **Schema Compare** scripts computed-column additions, transactional expression replacements and optional extra-computed-column removal, CHECK additions/replacements, and CHECK/FK trust or disabled-state changes. Enable **Ignore order of CHECK allowed values (OR / IN)** to compare equivalent allowed-value lists without order noise. Column-set mismatches identify the missing/extra names before reordering.
-- **Schema Compare** update scripts check dependencies before they run: foreign keys that point at a dropped table are dropped first (including keys the compare never saw, swept at run time), and anything that would still make a `DROP` fail or leave an object broken (schema-bound views, constraints or computed columns using a dropped function or sequence, columns of a dropped type, a schema that is not empty) is listed above the script and written into it as `-- Blocked:` / `-- Warning:` comments. Two optional script preferences: **Block the update if data loss might occur** (the script stops before changing anything when a table it drops holds rows) and **Match source column order** (column order becomes a difference and the script rebuilds the table through a temporary copy, keeping rows, keys, indexes, triggers, extended properties and permissions). **Export** saves a JSON file with both schemas, the comparison, the script and its problems, plus what a live database's system views say, to diagnose a compare away from the databases. See [docs/api-reference.md](docs/api-reference.md#dependency-check).
-- **Fleet** tab: a connection-by-migration matrix (Applied / Pending / Drifted / Orphaned, read-only), a schema **drift report** that compares every connection with a baseline snapshot, and **Verify migration**, which applies a migration and its Down script on a connection tagged `SCRATCH`/`SANDBOX`/`VERIFY` and checks the schema comes back unchanged. See [docs/fleet.md](docs/fleet.md).
-- **Scheduled apply**: give an Apply or Rollback a start time (for a maintenance window). It still needs approval, starts by itself once approved and due, and can be cancelled from **Approvals**. A deployment never starts more than 30 minutes late.
-- **Static checks** flag risky statements (`DROP`, `TRUNCATE`, `DELETE`/`UPDATE` without `WHERE`, `ALTER COLUMN`, a missing Down script, …) on the Deploy page and in the approval preview. Advisory only; see [docs/migrations.md](docs/migrations.md#static-checks).
-- **Save as migration** in Schema Compare turns the selected changes into a `-- +migrate Up` / `-- +migrate Down` draft you can edit, save and open in Deploy.
-- **Notifications** to a Teams/Slack/generic webhook and/or email when approval is needed, an Apply/Rollback finishes, Git Sync fails, or the schema changes outside SQL Deploy (**out-of-band** runs are also badged in Git Sync history). Configured on the server; see [docs/notifications.md](docs/notifications.md).
-- Bulk import JSON at **Import JSON** tab
-- Dark, Light, and Forest palettes in **Settings → Appearance**, with account-saved color customization.
+The archive is written to `artifacts/SqlDeployStudio-win-x64.zip`. See [standalone hosting](docs/standalone.md) for connection setup, data storage and updates.
 
-## Dev SQL Server
-A local SQL Server container runs on port 14333.
-Example target:
-```
-Server=sqlserver,1433;Database=master;User Id=sa;Password=<your-local-sql-password>;TrustServerCertificate=True;
-```
+### Shared hosting / Android
+
+- **Linux or Windows with HTTPS and OpenID Connect:** follow [hosted browser setup](docs/android.md). Android users connect through Chrome; there is no APK.
+- **Windows Server / corporate intranet:** follow the [IIS and Windows authentication guide](docs/iis-hosting.md).
+- **Docker Compose for infrastructure development:** follow [deployment configuration](docs/deployment.md#local--dev-via-docker-compose). The existing Compose file uses Windows authentication; its Linux API container cannot resolve Windows group membership as configured. Use the hosted OpenID Connect instructions for an authenticated Linux installation.
+
+Before an upgrade of an existing installation, read the [workspace migration and upgrade guide](docs/workspaces.md).
+Use [security guidance](docs/security.md), least-privilege accounts and disposable
+databases before working with production connections. Never expose the local
+standalone session to the network.
+
+## Learn and contribute
+
+- [Documentation index](docs/README.md) — architecture, installation, security, operations, API and feature guides.
+- [Getting started examples](examples/getting-started/) — reversible native SQL migrations for the three database engines.
+- [CI integration examples](examples/ci/) — automate release and deployment requests.
+- [Roadmap](docs/feature-roadmap.md) — planned and partially qualified capabilities.
+- [Contribution guide](CONTRIBUTING.md) — development, tests, and good first contributions.
+
+Found a bug or have an idea? [Open an issue](https://github.com/tironiluca/sql-deploy-studio/issues/new/choose).
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+If this project helps you, consider starring it or sharing your use case.
+
+## Technology
+
+ASP.NET Core 10, SQLite metadata storage, React, TypeScript, Vite, Monaco Editor,
+SignalR, Microsoft.Data.SqlClient, Npgsql and MySqlConnector. Continuous
+integration includes live PostgreSQL and MySQL fixtures, API tests, web checks,
+browser regressions, and Windows standalone smoke tests.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Contributions are welcome.
