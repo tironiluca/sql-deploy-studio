@@ -4,7 +4,7 @@
 
 1. Extract the entire `SqlDeployStudio-win-x64.zip` archive.
 2. Double-click `SqlDeploy.Api.exe`. The app opens in your default browser. If the browser does not open, copy the private session link from the console window.
-3. Add a SQL Server target in **Available Connections**. Use **SQL login** and enter a SQL Server username and password if you want to connect without Windows Integrated Authentication.
+3. Add a SQL Server, PostgreSQL or MySQL target in **Available Connections**. Select the engine and enter the connection details. For SQL Server, use **SQL login** and enter a username and password if you do not want Windows Integrated Authentication. See the [compatibility matrix](multi-engine.md).
 
 The package includes the .NET runtime and the built frontend. One process serves both the UI and the API on `127.0.0.1:5175`. Keep the console window open while you work. Press Ctrl+C to stop the server. Scheduled work runs while the server is running.
 
@@ -21,7 +21,7 @@ Set `--Standalone:OpenBrowser=false` to print the session link without opening t
 ## Workspaces and data
 
 - The local account has application administrator and approver access. Use a project workspace for Apply or Rollback. A project administrator can request and approve a deployment, subject to the project's environment policies.
-- SQL Server still checks the credentials and permissions for each connection. Install Git if you use features that clone repositories through the Git CLI.
+- The target database engine still checks the credentials and permissions for each connection. Install Git if you use features that clone repositories through the Git CLI.
 - SQLite metadata, scripts, logs, backups and the Windows user-protected credential key live under `%LOCALAPPDATA%\SqlDeployStudio`. Extract new builds into any folder and start them as the same Windows account to keep your data.
 - For a portable copy of metadata, scripts, and credentials, create a managed application backup in **Settings** and keep its recovery passphrase separately. Shared IIS installations use their own configuration and data.
 

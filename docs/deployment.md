@@ -5,7 +5,17 @@ databases — see [migrations.md](migrations.md) for that).
 
 ## Local / dev, via Docker Compose
 
-Copy `.env.example` to `.env` and fill in the password, key, and Windows groups described in the [quick start](../README.md#quick-start).
+Copy `.env.example` to `.env`. Set `MSSQL_SA_PASSWORD` to a strong disposable
+SQL Server password, `SQLDEPLOY_ENCRYPTION_KEY` to a stable base64-encoded random
+32-byte key (generate with `openssl rand -base64 32`), and the required access
+and administrator Windows group settings.
+
+**Authentication limitation:** this Compose configuration is useful for
+infrastructure development but is not a turnkey authenticated Linux installation.
+The Linux API container cannot validate configured Windows group membership as
+shipped. For an authenticated browser setup on Linux, use the [hosted OpenID
+Connect build](android.md); on Windows, use [standalone](standalone.md) or
+[IIS](iis-hosting.md). Do not disable authorization to work around this limitation.
 
 ```bash
 docker compose up --build
@@ -101,24 +111,16 @@ and `npm ci`, `npm run typecheck`, `npm test`, and `npm run build` from `web/`.
 
 ## Authentication
 
-Every endpoint (and the SignalR hub) requires an authenticated Windows
-identity — see [security.md](security.md) for how (Negotiate/NTLM, works
-in this Linux container without extra setup; Kerberos needs a domain-joined
-host and a keytab — much simpler if you host on IIS instead, see
-[iis-hosting.md](iis-hosting.md)). Practically, this means:
+Shared hosting defaults to Windows Integrated Authentication and group
+requirements. Windows/IIS uses the Windows access token to resolve group
+membership; the existing Linux Compose container does not provide that token.
+The optional hosted OpenID Connect mode supports authorized browsers on Windows,
+Linux and Android via a single HTTPS origin. Standalone Windows uses a private
+loopback session.
 
-- **A browser must be on a domain-joined machine** for credentials to pass
-  through automatically (an anonymous request gets `401`, same as any other
-  Windows-Authentication intranet site).
-- If you're testing the API directly with `curl` from a domain-joined
-  Windows machine, use `curl --negotiate -u :` (empty user/pass — uses your
-  current logged-in session) rather than `--ntlm`, which sends the wrong
-  HTTP auth scheme name for Kestrel's Negotiate handler.
-- It still runs arbitrary uploaded/pasted SQL against whatever connection
-  string you give it, and there's no per-target/per-user access control
-  beyond "authenticated or not" — see [security.md](security.md) for the
-  remaining gaps and [best-practices.md](best-practices.md) for operational
-  guidance.
+See [security.md](security.md), [workspaces.md](workspaces.md) and
+[android.md](android.md) for authentication modes, project permissions, scoped
+credential profiles and configuration.
 
 ## Migration step journal and recovery
 

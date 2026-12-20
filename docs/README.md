@@ -1,14 +1,17 @@
 # SQL Deploy — Documentation
 
-SQL Deploy is a small internal tool for pushing versioned `.sql` migrations to
-one or many same-engine SQL Server, PostgreSQL or MySQL targets, with dry-run modes, live logs, and automatic
-compensating rollback if a multi-target `Apply` partially fails.
+SQL Deploy Studio is an open-source database deployment and management tool
+for SQL Server, PostgreSQL and MySQL. It provides reviewed migration plans,
+native SQL queries, schema and data comparison, fleet drift reporting, and
+deployment evidence. Execution and comparison stay on a single engine.
 
 This folder collects topic-based docs that go deeper than the root
 [README.md](../README.md) quick start.
 
 | Doc | Covers |
 |---|---|
+| [features.md](features.md) | Detailed feature reference |
+| [First migration](../examples/getting-started/) | Disposable database exercise for all three engines |
 | [multi-engine.md](multi-engine.md) | Engine compatibility, native dialect limits, and testing |
 | [backup-retention.md](backup-retention.md) | Encrypted application backups, key recovery rehearsal, offline restore holds, reviewed retention and external backup receipts |
 | [operations.md](operations.md) | Scoped operational timings, worker queues and payload-free .NET metrics |
@@ -38,8 +41,8 @@ This folder collects topic-based docs that go deeper than the root
 ## At a glance
 
 - **API**: ASP.NET Core 10, `api/` — REST controllers + a SignalR hub, SQLite for its
-  own bookkeeping (targets, deployments), Microsoft.Data.SqlClient to talk to
-  target SQL Server instances.
+  own bookkeeping (targets, deployments), Microsoft.Data.SqlClient, Npgsql and MySqlConnector to talk to native
+  target engines.
 - **Web**: React + Vite + TypeScript, `web/`, served by nginx which also
   reverse-proxies `/api` and `/hubs` to the API container.
 - **Orchestration**: `docker-compose.yml` — SQL Server (dev), API, Web.
