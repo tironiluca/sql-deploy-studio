@@ -67,10 +67,11 @@ public sealed class ReferenceDataTests
         var changes=ReferenceDataService.Compare(Spec,capture);var draft=ReferenceDataService.Build(Spec,capture,[changes[0].Id],false,DateTime.UtcNow);Assert.Contains("INSERT INTO",draft.Content);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerApplyDownAndStalePreconditionsUseTheRealMigrationTransaction()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var source=await MigrationIntegritySqlTests.Database.CreateAsync(configured);await using var destination=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await source.ExecuteAsync("CREATE TABLE dbo.Lookup(Id int PRIMARY KEY,Value nvarchar(100) NULL); INSERT dbo.Lookup VALUES(1,N'new'),(2,NULL);");
         await destination.ExecuteAsync("CREATE TABLE dbo.Lookup(Id int PRIMARY KEY,Value nvarchar(100) NULL); INSERT dbo.Lookup VALUES(1,N'old'),(3,N'delete');");

@@ -78,10 +78,11 @@ public sealed class ReferenceDataBatchTests
         Assert.DoesNotContain("+migrate",query);Assert.DoesNotContain("DELETE FROM",query);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerCatalogBatchQueryAndRollbackRespectCompositeKeysAndForeignKeys()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var source=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await using var destination=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         const string schema="CREATE TABLE dbo.Parent(Id int IDENTITY PRIMARY KEY,Value nvarchar(50)); CREATE TABLE dbo.Child(TenantId int,Id int,ParentId int REFERENCES dbo.Parent(Id),Value nvarchar(50),PRIMARY KEY(TenantId,Id));";

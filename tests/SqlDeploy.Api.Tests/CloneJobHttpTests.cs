@@ -14,12 +14,11 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed partial class WorkspaceHttpTests
 {
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CloneJobAndScriptCopyRowsWithReadCommittedWhenSnapshotIsDisabled()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
-
+        var configured = SqlServerQualification.Connection;
         await using var source = await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await using var destination = await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await source.ExecuteAsync("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION OFF");

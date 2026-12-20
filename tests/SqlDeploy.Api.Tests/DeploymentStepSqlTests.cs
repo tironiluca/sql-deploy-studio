@@ -15,12 +15,12 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed class DeploymentStepSqlTests
 {
-    private static string? Configured=>Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ACommitWhoseClientLosesItsResponseIsRecoveredFromTheSqlReceiptBeforeAnyRetry()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.CommitOnce(Id int); INSERT INTO dbo.CommitOnce VALUES(1);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -42,10 +42,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(1,await target.ScalarAsync("SELECT COUNT(*) FROM dbo.CommitOnce"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AnUncertainExternalStepBlocksDatabaseAliasesUntilAnAuditedManualReview()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_external.sql","-- +migrate Transaction External\nCREATE TABLE dbo.ExternalEffects(Id int);\nGO\nINSERT INTO dbo.MissingTable VALUES(1);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -67,12 +67,12 @@ public sealed class DeploymentStepSqlTests
         Assert.Contains(await verify.AuditEvents.ToListAsync(),entry=>entry.Action=="ReconcileExecution");
     }
 
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task EarlierStepsOnAFailedTargetStayJournaledAndOnlyUnscopedRunsCompensate(bool reviewed)
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(reviewed,target.ConnectionString);
         fixture.Write("0001_first.sql","-- +migrate Up\nCREATE TABLE dbo.EarlierStep(Id int);\n-- +migrate Down\nDROP TABLE dbo.EarlierStep;");
         fixture.Write("0002_fail.sql","-- +migrate Up\nRAISERROR('stop second step',16,1);\n-- +migrate Down\nSELECT 1;");
@@ -89,10 +89,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(reviewed ? 1 : 0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='EarlierStep'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task MissingRecoverySqlReportsPartialApplicationInsteadOfClaimingRollback()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(false,target.ConnectionString);
         fixture.Write("0001_oneway.sql","CREATE TABLE dbo.OneWayStep(Id int);");
         fixture.Write("0002_fail.sql","RAISERROR('stop second step',16,1);");
@@ -102,10 +102,10 @@ public sealed class DeploymentStepSqlTests
         Assert.DoesNotContain(await verify.DeploymentSteps.ToListAsync(),step=>step.Direction=="Down");
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ASuccessfulCompensationElsewhereCannotHideAnotherTargetsRollbackFailure()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var first=await SqlDatabase.CreateAsync(Configured);await using var second=await SqlDatabase.CreateAsync(Configured);
         using var fixture=new Fixture(false,first.ConnectionString,second.ConnectionString);
         var failName=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(second.ConnectionString).InitialCatalog;
@@ -117,10 +117,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(1,await second.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReceiptHashMismatchCannotBeAcknowledgedAsAnOrdinaryManualReview()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.ProvenCommit(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -134,10 +134,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Null((await review.Deployments.FindAsync(fixture.Deployment.Id))!.ReconciledAtUtc);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SimulatedJournalStepsNeverClaimACommitOrLeaveASqlSideReceipt()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_simulate.sql","CREATE TABLE dbo.SimulatedStep(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;
@@ -148,10 +148,10 @@ public sealed class DeploymentStepSqlTests
         Assert.Equal(0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name IN('SimulatedStep','__schema_migration_steps','__schema_migrations')"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AHistoricalReceiptDoesNotSilentlyApproveChangedCurrentMigrationHistory()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var target=await SqlDatabase.CreateAsync(Configured);using var fixture=new Fixture(target.ConnectionString);
         fixture.Write("0001_receipt.sql","CREATE TABLE dbo.HistoryMismatch(Id int);");
         var attempt=(await fixture.Store.ClaimAsync("test",DateTime.UtcNow))!;

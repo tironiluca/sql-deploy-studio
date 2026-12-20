@@ -10,12 +10,12 @@ namespace SqlDeploy.Api.Tests;
 // Uses only disposable databases with unique names, never the configured catalog.
 public sealed class MigrationIntegritySqlTests
 {
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task FailedValidationBlocksSqlOrPromotionAndRetainsCommittedChangesForReview(bool post)
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var factory=new TestAppDb();using var folder=new TempFolder();
         var crypto=TestAppDb.NewCrypto();var configuration=new ConfigurationBuilder().Build();
         var target=new SqlDeploy.Api.Models.Target {EncryptedConnectionString=crypto.Encrypt(database.ConnectionString)};
@@ -37,10 +37,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.DoesNotContain(await db.DeploymentSteps.ToListAsync(),s=>s.Direction=="Down");
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AssertionsDistinguishSqlErrorsTimeoutAndCancellation()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);await database.ExecuteAsync("CREATE TABLE dbo.LockedCheck(Id int); INSERT dbo.LockedCheck VALUES(1);");
         await using var connection=new SqlConnection(database.ConnectionString);await connection.OpenAsync();
         var assertion=new SqlDeploy.Api.Models.ReleaseAssertion("error","Pre","SELECT CAST('not an integer' AS int)","Scalar","Int",Expected:"1");
@@ -53,10 +53,10 @@ public sealed class MigrationIntegritySqlTests
         await transaction.RollbackAsync();
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ReviewedHistoryIsRecheckedUnderTheDatabaseLockAndDataValuesAreBound()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();
         folder.Write("0001_first.sql","CREATE TABLE dbo.PlannedValue(Id int, Text nvarchar(4000)); INSERT dbo.PlannedValue VALUES(@Id,@Text);");
         var all=new MigrationParser().Load(folder.Migrations);
@@ -72,13 +72,13 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='MustRemainPending'"));
     }
 
-    private static readonly string? Configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
     private static MigrationRunner Runner()=>new(new SqlExecutor());
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ConcurrentAliasesApplyOneMigrationOnlyOnce()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();
         folder.Write("0001_once.sql","CREATE TABLE dbo.OnceOnly(Id int); INSERT INTO dbo.OnceOnly VALUES(1); WAITFOR DELAY '00:00:01';");
         var all=new MigrationParser().Load(folder.Migrations);
@@ -89,10 +89,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(1,await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task HistoryInsertFailureRollsBackTheSqlOnTheSameTransaction()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();
         await runner.EnsureHistoryTableAsync(database.ConnectionString);
         await database.ExecuteAsync("CREATE TRIGGER RejectHistory ON dbo.__schema_migrations AFTER INSERT AS THROW 50001, 'history insert rejected', 1;");
@@ -102,10 +102,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ChangedAppliedHashesBlockPendingWorkBeforeAnyMigrationRuns()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();var parser=new MigrationParser();
         folder.Write("0001_first.sql","CREATE TABLE dbo.FirstChange(Id int);");
         await runner.RunUpAsync(database.ConnectionString,parser.Load(folder.Migrations),null,DryRunMode.None,"tester");
@@ -115,10 +115,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='PendingChange'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task RollbackUsesRecordedVersionsInsteadOfRunningEveryDownScript()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();
         for(var i=1;i<=3;i++)folder.Write($"000{i}_table.sql",$"-- +migrate Up\nCREATE TABLE dbo.Table{i}(Id int);\n-- +migrate Down\nDROP TABLE dbo.Table{i};");
         var all=new MigrationParser().Load(folder.Migrations);
@@ -129,10 +129,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CompileChecksAndDependentTransactionSimulationsLeaveNoHistoryObjects()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();
         folder.Write("0001_first.sql","CREATE TABLE dbo.Simulated(Id int);");
         var parser=new MigrationParser();
@@ -143,10 +143,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name IN('Simulated','__schema_migrations')"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task TransactionControlNeedsAnExplicitModeAndExternalFailuresRequireReconciliation()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();var parser=new MigrationParser();
         const string sql="-- +migrate Up\nBEGIN TRAN; CREATE TABLE dbo.ManagedTransaction(Id int); COMMIT;\n-- +migrate Down\nDROP TABLE dbo.ManagedTransaction;";
         folder.Write("0001_external.sql",sql);
@@ -161,10 +161,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(1,await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task DatabaseLocksHaveABoundedWaitAndDoNotRunSqlOnTimeout()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();
         await using var holder=new SqlConnection(database.ConnectionString);await holder.OpenAsync();
         await using(var command=holder.CreateCommand()){command.CommandText="EXEC sys.sp_getapplock @Resource='SqlDeploy.SchemaMigrations.v1',@LockMode='Exclusive',@LockOwner='Session',@DbPrincipal='public'";await command.ExecuteNonQueryAsync();}
@@ -176,10 +176,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='MustNotRun'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CloneDestinationUsesTheSameDatabaseLockAsMigrations()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var source=await Database.CreateAsync(Configured);await using var destination=await Database.CreateAsync(Configured);
         await source.ExecuteAsync("CREATE TABLE dbo.CloneSource(Id int);");
         await using var holder=new SqlConnection(destination.ConnectionString);await holder.OpenAsync();
@@ -191,10 +191,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(0,await destination.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='CloneSource'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task CompensationCannotRemoveAMigrationThatLaterChangesMayDependOn()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();var runner=Runner();
         folder.Write("0001_first.sql","-- +migrate Up\nCREATE TABLE dbo.FirstChange(Id int);\n-- +migrate Down\nDROP TABLE dbo.FirstChange;");
         folder.Write("0002_later.sql","-- +migrate Up\nALTER TABLE dbo.FirstChange ADD Later int;\n-- +migrate Down\nALTER TABLE dbo.FirstChange DROP COLUMN Later;");
@@ -207,10 +207,10 @@ public sealed class MigrationIntegritySqlTests
         Assert.Equal(1,await database.ScalarAsync("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('dbo.FirstChange') AND name='Later'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task VerifierDoesNotClaimCleanupWhenAnExternalCommitIsUncertain()
     {
-        if(string.IsNullOrEmpty(Configured))return;
         await using var database=await Database.CreateAsync(Configured);using var folder=new TempFolder();
         folder.Write("0001_partial.sql","-- +migrate Transaction External\n-- +migrate Up\nCREATE TABLE dbo.UncertainEffects(Id int);\nGO\nINSERT INTO dbo.MissingTable VALUES(1);\n-- +migrate Down\nDROP TABLE dbo.UncertainEffects;");
         var result=await new MigrationVerifyService(Runner()).VerifyAsync(database.ConnectionString,"Scratch",new MigrationParser().Load(folder.Migrations),["0001"],"tester");

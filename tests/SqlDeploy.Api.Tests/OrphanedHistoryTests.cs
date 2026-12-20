@@ -106,10 +106,11 @@ public sealed class OrphanedHistoryTests
         Assert.Empty(await db.AuditEvents.ToListAsync());
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlDeletionIsAtomicAndRestoredScriptsBlockAnOldPreview()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var database=await MigrationIntegritySqlTests.Database.CreateAsync(configured);using var folder=new TempFolder();
         await new MigrationRunner(new SqlExecutor()).EnsureHistoryTableAsync(database.ConnectionString);
         await database.ExecuteAsync("CREATE TABLE dbo.KeptData(Id int); INSERT dbo.KeptData VALUES(42); INSERT dbo.__schema_migrations(version,hash,applied_by) VALUES(N'test.sql',0x01,N'tester'),(N'keep.sql',0x02,N'tester');");
@@ -136,19 +137,21 @@ public sealed class OrphanedHistoryTests
         Assert.Equal(42,await database.ScalarAsync("SELECT Id FROM dbo.KeptData"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlPreviewDoesNotCreateAHistoryTable()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var database=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         Assert.Empty(await new OrphanedHistoryService(new ConfigurationBuilder().Build()).PreviewAsync(database.ConnectionString,[],default));
         Assert.Equal(0,await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name IN('__schema_migrations','__schema_migration_steps')"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlCleanupRespectsTheMigrationLockAndUnresolvedReceipts()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var database=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await new MigrationRunner(new SqlExecutor()).EnsureHistoryTableAsync(database.ConnectionString);
         await database.ExecuteAsync("INSERT dbo.__schema_migrations(version,hash,applied_by) VALUES(N'test.sql',0x01,N'tester');");

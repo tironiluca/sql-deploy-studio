@@ -67,11 +67,11 @@ public sealed class QueryCancellationTests
         Assert.DoesNotContain("\"type\":\"error\"", output);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerCancellationInterruptsCommandSkipsLaterBatchesAndRollsBackOpenTransaction()
     {
-        var connection = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(connection)) return;
+        var connection = SqlServerQualification.Connection;
         var table = "[dbo].[QueryCancellation_" + Guid.NewGuid().ToString("N") + "]";
         var executor = new SqlExecutor();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));

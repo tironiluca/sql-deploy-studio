@@ -114,11 +114,11 @@ public sealed class QueryParameterTests
         Assert.IsType<BadRequestObjectResult>(await controller.Run(new([Guid.NewGuid()], "SELECT {{missing}}")));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task SqlServerExecutesTypedValuesAndQuotedIdentifiers()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var (sql, values) = QuerySqlParameters.Bind("SELECT @text AS {{column}}, @number AS Number, @nullable AS Optional",
             [new("text","NVarChar"),new("column","NVarChar",Identifier:true),new("number","Decimal"),new("nullable","Int",Required:false)],
             new() { ["text"]=Json("O'Brien'; DROP TABLE Users --"),["column"]=Json("Odd]Name"),["number"]=Json("123.45") });

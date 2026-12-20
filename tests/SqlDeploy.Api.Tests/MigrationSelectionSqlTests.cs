@@ -5,14 +5,14 @@ namespace SqlDeploy.Api.Tests;
 
 public sealed class MigrationSelectionSqlTests
 {
-    [Theory]
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
     [InlineData(DryRunMode.None)]
     [InlineData(DryRunMode.CompileOnly)]
     [InlineData(DryRunMode.TransactionSimulated)]
     public async Task OnlySelectedSqlRunsWhenAnEarlierScriptIsPendingAndHistoryHasAnOrphan(DryRunMode mode)
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var database=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         using var folder=new TempFolder();var runner=new MigrationRunner(new SqlExecutor());
         await runner.EnsureHistoryTableAsync(database.ConnectionString);

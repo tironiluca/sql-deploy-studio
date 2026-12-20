@@ -229,11 +229,11 @@ public sealed class SchemaCompareScriptOrderTests
     }
 
     // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and drops only its own uniquely named databases.
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AGeneratedScriptRunsInOrderAndLeavesBothDatabasesIdentical()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var suffix = Guid.NewGuid().ToString("N");
         string sourceName = "SqlDeploy_ScriptSrc_" + suffix, destinationName = "SqlDeploy_ScriptDst_" + suffix;

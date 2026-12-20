@@ -38,10 +38,11 @@ public sealed class RolloutTemplateTests
         var saved=new RolloutTemplate{Name="Template",DefinitionJson=JsonSerializer.Serialize(definition)};saved.Revision=RolloutTemplates.Hash(saved);Assert.Equal(DeployMode.Apply,RolloutTemplates.Read(saved).Mode);
         saved.Name="Renamed";Assert.Throws<InvalidOperationException>(()=>RolloutTemplates.Read(saved));
     }
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task RealSqlBackfillResumesCheckpointWithoutOverwritingExistingValues()
     {
-        var configured=Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");if(string.IsNullOrEmpty(configured))return;
+        var configured=SqlServerQualification.Connection;
         await using var database=await MigrationIntegritySqlTests.Database.CreateAsync(configured);
         await database.ExecuteAsync("CREATE TABLE dbo.Items(Id int PRIMARY KEY,OldValue nvarchar(200),NewValue nvarchar(200));INSERT dbo.Items VALUES(-1,N'a',NULL),(2,N'b',N'preserve'),(3,N'c',NULL);");
         var request=new MigrationTemplateRequest("Backfill","0001","dbo","Items","NewValue",KeyColumn:"Id",SourceColumn:"OldValue",BackfillId:Guid.NewGuid(),BatchSize:1);

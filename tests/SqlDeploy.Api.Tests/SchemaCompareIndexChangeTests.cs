@@ -92,11 +92,11 @@ public sealed class SchemaCompareIndexChangeTests
     public void AnIdenticalIndexProducesNothing() =>
         Assert.DoesNotContain("-- Table", Script(Table(Columns, "UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC)"), Table(Columns, "UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC)")));
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task DroppingAnObsoleteFilteredIndexPreservesRowsAndRetainedIndexes()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_IndexDrop_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -143,11 +143,11 @@ public sealed class SchemaCompareIndexChangeTests
     }
 
     // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and drops only its own uniquely named database.
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task TheRebuiltIndexKeepsItsIncludesAndOptionsAndAFailedBuildLeavesTheOldOne()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_IndexChange_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();
@@ -199,11 +199,11 @@ public sealed class SchemaCompareIndexChangeTests
         }
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ACompressedIndexIsRefusedAndLeftAsItWas()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var database = "SqlDeploy_IndexChange_" + Guid.NewGuid().ToString("N");
         await using var master = new SqlConnection(builder.ConnectionString); await master.OpenAsync();

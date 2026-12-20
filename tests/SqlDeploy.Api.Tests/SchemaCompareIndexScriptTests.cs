@@ -207,11 +207,11 @@ public sealed class SchemaCompareIndexScriptTests
 
     // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and removes only its own
     // uniquely named databases, regardless of the configured connection's catalog.
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ClonePlanAndTableScriptIndexesRunOnSqlServer()
     {
-        var configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
-        if (string.IsNullOrEmpty(configured)) return;
+        var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
         var suffix = Guid.NewGuid().ToString("N");
         var source = "SqlDeploy_IndexSrc_" + suffix;

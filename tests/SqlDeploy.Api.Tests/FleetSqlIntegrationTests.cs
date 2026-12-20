@@ -12,7 +12,7 @@ namespace SqlDeploy.Api.Tests;
 // Each test creates and removes only its own uniquely named databases.
 public sealed class FleetSqlIntegrationTests
 {
-    private static readonly string? Configured = Environment.GetEnvironmentVariable("SQLDEPLOY_TEST_SQL_CONNECTION");
+    private static string Configured => SqlServerQualification.Connection;
 
     private const string OrdersMigration = "-- +migrate Up\nCREATE TABLE dbo.Orders (Id int NOT NULL CONSTRAINT PK_Orders PRIMARY KEY, Total decimal(18,2) NOT NULL);\n-- +migrate Down\nDROP TABLE dbo.Orders;";
     // Its Down script forgets to drop the table.
@@ -26,10 +26,10 @@ public sealed class FleetSqlIntegrationTests
         return new MigrationVerifyService(runner);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task DiscoveryListsOnlineUserDatabasesOnTheSelectedServer()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var database = await TempDatabase.CreateAsync(Configured);
         var settings = DatabaseDiscovery.ConnectionSettings(database.ConnectionString);
 
@@ -41,10 +41,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.DoesNotContain(catalog.Databases, entry => entry.Name is "master" or "model" or "tempdb" or "msdb");
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ACorrectDownScriptVerifiesAndTheCheckCanBeRepeated()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var db = await TempDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0001_orders.sql", OrdersMigration);
@@ -63,10 +63,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.Equal(0, await db.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name = 'Orders'"));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task ADownScriptThatLeavesSomethingBehindFailsAndNamesIt()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var db = await TempDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0002_lines.sql", BadDownMigration);
@@ -81,10 +81,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.Equal(VerifyStatuses.Failed, result.Steps.Single(s => s.Name == "Compare schema").Status);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AFailingUpIsReportedAndNothingStaysRecordedAsApplied()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var db = await TempDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0003_partial.sql", FailingUpMigration);
@@ -97,10 +97,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.Empty(await runner.GetAppliedVersionsAsync(db.ConnectionString));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AMigrationAlreadyAppliedOnTheScratchDatabaseIsRefused()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var db = await TempDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
         folder.Write("0001_orders.sql", OrdersMigration);
@@ -116,10 +116,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.Equal(["0001"], await runner.GetAppliedVersionsAsync(db.ConnectionString));
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task StatusShowsAppliedPendingDriftedAndOrphanedFromARealHistoryTable()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var withHistory = await TempDatabase.CreateAsync(Configured);
         await using var neverDeployed = await TempDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
@@ -158,10 +158,10 @@ public sealed class FleetSqlIntegrationTests
         Assert.Equal(MigrationStates.Drifted, drifted.Targets.Single().Cells["0001"].State);
     }
 
-    [Fact]
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task DriftAgainstABaselineSnapshotFindsMissingExtraAndDifferentObjects()
     {
-        if (string.IsNullOrEmpty(Configured)) return;
         await using var golden = await TempDatabase.CreateAsync(Configured);
         await using var same = await TempDatabase.CreateAsync(Configured);
         await using var wandered = await TempDatabase.CreateAsync(Configured);
