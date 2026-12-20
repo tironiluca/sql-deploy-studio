@@ -132,7 +132,7 @@ test('changing engines clears credentials and the saved target uses the discover
   await page.getByLabel('Database engine').selectOption('postgresql')
   await expect(page.getByLabel('Port',{exact:true})).toHaveValue('5432')
   await expect(page.getByLabel('Authentication mode')).toHaveCount(0)
-  await expect(page.getByLabel(/Allow this credential for background/)).toHaveCount(0)
+  await expect(page.getByLabel(/Allow this credential for background/)).not.toBeChecked()
   await page.getByLabel('Server',{exact:true}).fill('db.example')
   await page.getByLabel('Username',{exact:true}).fill('reader')
   await page.getByLabel('Password',{exact:true}).fill('new-password')

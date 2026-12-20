@@ -163,7 +163,7 @@ test('comparison settings and a background run stay with their SQL document', as
   await expect(page.getByRole('status', { name:'Difference summary' })).toContainText('1 changed')
 })
 
-test('pagination, filtering, CSV export, and narrow layouts work for a large comparison', async ({ page }) => {
+test('pagination, filtering, and CSV export work for a large comparison', async ({ page }) => {
   await setup(page, {
     dev:{ result:result(Array.from({ length:205 }, (_, index) => [index, `old ${index}`])) },
     qa:{ result:result(Array.from({ length:205 }, (_, index) => [index, `new ${index}`])) },
@@ -183,6 +183,17 @@ test('pagination, filtering, CSV export, and narrow layouts work for a large com
   await expect(page.getByText('1 / 205 records shown', { exact:true })).toBeVisible()
   await expect(page.getByRole('cell', { name:'old 204', exact:true })).toBeVisible()
   await expect(page.getByRole('cell', { name:'new 204', exact:true })).toBeVisible()
+})
+
+test('filtered comparison rows remain visible when resizing and expanding the results', async ({ page }) => {
+  await setup(page, {
+    dev:{ result:result(Array.from({ length:205 }, (_, index) => [index, `old ${index}`])) },
+    qa:{ result:result(Array.from({ length:205 }, (_, index) => [index, `new ${index}`])) },
+  })
+  await runComparison(page); await selectIdKey(page)
+  await page.getByRole('button', { name:'Next', exact:true }).click()
+  await page.getByRole('searchbox', { name:'Filter differences', exact:true }).fill('new 204')
+  await expect(page.getByText('1 / 205 records shown', { exact:true })).toBeVisible()
   for (const viewport of [{ width:1366, height:768 }, { width:390, height:844 }]) {
     await page.setViewportSize(viewport)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)

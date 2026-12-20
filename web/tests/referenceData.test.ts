@@ -10,3 +10,8 @@ test('Query receives edited forward SQL in a transaction without rollback SQL',(
 test('incomplete or ambiguous migration sections cannot be opened in Query',()=>{
   for(const content of ['SELECT 1;','-- +migrate Up\n-- +migrate Down','-- +migrate Down\nSELECT 1;\n-- +migrate Up','-- +migrate Up\nSELECT 1;\n-- +migrate Up\n-- +migrate Down'])assert.throws(()=>referenceQueryScript(content))
 })
+test('native reference queries commit only the reviewed forward changes',()=>{
+  const text='-- +migrate Transaction Atomic\n-- +migrate Up\nUPDATE labels SET value=1;\n-- +migrate Down\nDELETE FROM labels;'
+  assert.equal(referenceQueryScript(text,'postgresql'),'BEGIN;\nUPDATE labels SET value=1;\nCOMMIT;\n')
+  assert.equal(referenceQueryScript(text,'mysql'),'SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;\nSTART TRANSACTION;\nUPDATE labels SET value=1;\nCOMMIT;\n')
+})

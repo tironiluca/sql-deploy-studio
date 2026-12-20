@@ -7,7 +7,7 @@ export type ManualTopic = { summary: string, steps: string[], notes?: string[] }
 export type ManualTopicId = AppPage | 'start'
 
 export const startTopic: ManualTopic = {
-  summary: 'SQL Deploy applies versioned SQL migrations to many SQL Server connections in one request, requires approval for changes, and keeps a record of every run.',
+  summary: 'SQL Deploy applies versioned SQL migrations to many connections using the same database engine in one request, requires approval for changes, and keeps a record of every run.',
   steps: [
     'Choose a workspace in the header. My workspace is private to you. A project workspace is shared with a team and is where Apply and Rollback requests are approved.',
     'Add connections in Available Connections, or bring many at once with Import JSON.',

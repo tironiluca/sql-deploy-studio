@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
+import type { DatabaseEngine } from '../connections'
 import { countBySeverity, sortFindings } from '../fleet'
 
 const severityText: Record<api.MigrationFinding['severity'], string> = { High: 'High risk', Warning: 'Warning', Info: 'Note' }
@@ -28,14 +29,14 @@ export function FindingsSummary({ findings }: { findings: api.MigrationFinding[]
 
 // The checks for the migrations about to be deployed. Loads quietly: if the
 // service cannot be reached the deployment can still go ahead without them.
-export function useMigrationChecks(versions: string[], reloadKey = 0) {
-  const key = JSON.stringify([[...versions].sort(), reloadKey])
+export function useMigrationChecks(versions: string[], reloadKey = 0, engine: DatabaseEngine = 'sqlserver') {
+  const key = JSON.stringify([[...versions].sort(), reloadKey, engine])
   const [result, setResult] = useState<{ key: string, items: api.MigrationLint[], error: boolean }>()
 
   useEffect(() => {
     if (!versions.length) return
     let active = true
-    api.lintMigrations(versions).then(list => { if (active) setResult({ key, items: Array.isArray(list) ? list : [], error: false }) })
+    api.lintMigrations(versions, engine).then(list => { if (active) setResult({ key, items: Array.isArray(list) ? list : [], error: false }) })
       .catch(() => { if (active) setResult({ key, items: [], error: true }) })
     return () => { active = false }
     // `key` stands for the contents of `versions`, which is a new array every render.

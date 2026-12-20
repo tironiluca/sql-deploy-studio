@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import SqlEditor from '../../components/SqlEditor'
+import MigrationEngineCheck from '../../components/MigrationEngineCheck'
 import MigrationAdaptationResult from '../../components/MigrationAdaptationResult'
 import { SqlCode } from '../../sql/highlight'
 import { hasValidName, isEditable } from '../../migrationEditor'
@@ -72,14 +73,15 @@ export default function MigrationEditorDialog({ editor, busy, adapting, error, d
         {!validName && <p className="error-message">Use a .sql file name of up to 150 characters, without paths, special filename characters, or a leading dot.</p>}
         {editor.mode === 'new' && <label>Import SQL file<input ref={fileInput} className="file" type="file" accept=".sql" onChange={event => { void onImportFile(event.target.files?.[0]).finally(() => { if (fileInput.current) fileInput.current.value = '' }) }} /></label>}
         {editor.mode === 'edit' && <p className="migration-caution">Changing an Up script that was already applied causes drift. Prefer a new migration for changes to deployed databases. Review pending deployments before editing their scripts.</p>}
-        <p className="hint">Use <code>-- +migrate Up</code> and <code>-- +migrate Down</code> for forward and rollback SQL. Plain SQL is one way. GO batch separators are supported. Adapt for deployment rewrites transaction handling and a leading USE; review the result before saving.</p>
+        <p className="hint">Use <code>-- +migrate Up</code> and <code>-- +migrate Down</code> for forward and rollback SQL. Plain SQL is one way.</p>
+        <MigrationEngineCheck engine={editor.engine} disabled={busy} onChange={engine => onChange({...editor, engine, adaptation:undefined})} />
         <SqlEditor ariaLabel="Migration SQL" value={editor.content} onChange={content => onChange({ ...editor, content, adaptation:undefined })} rows={14} />
         {editor.adaptation && <div ref={adaptationResult}><MigrationAdaptationResult result={editor.adaptation} /></div>}
       </fieldset></div>
       <div className="migration-editor-footer">
         {error && <p className="error-message" role="alert">{error}</p>}
         <div className="migration-actions">
-          <button className="btn nav-button" type="button" disabled={busy || !canEdit || !editor.content.trim()} onClick={onAdapt}>{adapting ? 'Adapting…' : 'Adapt for deployment'}</button>
+          <button className="btn nav-button" type="button" disabled={busy || !canEdit || !editor.content.trim()} onClick={onAdapt}>{editor.engine && editor.engine !== 'sqlserver' ? (adapting ? 'Checking…' : 'Check for deployment') : (adapting ? 'Adapting…' : 'Adapt for deployment')}</button>
           <button className="btn" type="submit" disabled={busy || !validName || !editor.content.trim() || (editor.mode === 'edit' && !dirty)}>{busy && !adapting ? 'Saving…' : editor.mode === 'new' ? 'Create migration' : 'Save changes'}</button>
         </div>
       </div>

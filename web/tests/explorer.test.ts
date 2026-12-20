@@ -4,7 +4,7 @@ import type { DatabaseCatalog, DatabaseColumn, DatabaseObject, DatabaseParameter
 import { columnBindings, completionContext, objectKey, sqlSuggestions } from '../src/sql/completion'
 import {
   canScript, catalogObjects, deleteTemplate, dropScript, executeScript, functionSelectScript, insertTemplate, newObjectLabel, newObjectScript,
-  objectActionGroups, objectScript, objectScriptActions, objectTypes, selectTopScript, updateTemplate,
+  objectActionGroups, objectScript, objectScriptActions, objectTypes, relationshipGroups, relationshipQuery, selectTopScript, updateTemplate,
 } from '../src/sql/explorer'
 
 const catalog:DatabaseCatalog = {
@@ -165,4 +165,71 @@ test('each action asks only for the metadata its script needs', async () => {
   await objectScript(find('tableFunction', 'GetOrders'), 'select', source)
   assert.equal(await objectScript(find('view', 'ActiveOrders'), 'createOrAlter', source), '-- createOrAlter')
   assert.deepEqual(calls, ['columns', 'columns', 'columns', 'parameters', 'parameters', 'script createOrAlter'])
+})
+
+test('native catalogs suggest engine-specific identifiers, keywords and LIMIT', () => {
+  for (const engine of ['postgresql', 'mysql'] as const) {
+    const objects = catalogObjects({ ...catalog, engine })
+    const pg = engine === 'postgresql'
+    const name = pg ? '"dbo"."Orders"' : '`dbo`.`Orders`'
+    const sql = `SELECT o. FROM ${name} AS o`
+    const context = completionContext(sql, sql.indexOf('.') + 1, objects)
+    const columns = new Map([[objectKey(objects[0]), [column(1, 'Odd"`', 'integer', false)]]])
+    assert.equal(sqlSuggestions(context, objects, columns)[0].insertText, pg ? '"Odd""`"' : '`Odd"```')
+    const suggestions = sqlSuggestions(completionContext('', 0, objects), objects, columns)
+    assert.equal(suggestions.find(s => s.label === 'dbo.Orders')?.insertText, name)
+    assert.ok(suggestions.some(s => s.label === 'select-limit'))
+    assert.ok(!suggestions.some(s => ['TOP', 'GETDATE', 'select-top'].includes(s.label)))
+    const ignored = pg ? 'SELECT $body$ FROM dbo.Orders' : 'SELECT 1 # FROM dbo.Orders'
+    assert.ok(completionContext(ignored, ignored.length, objects).suppressed)
+  }
+})
+
+test('native table scripts support CREATE, LIMIT, editable timestamps and safe predicates', () => {
+  const pg = { ...orders, engine:'postgresql' as const }
+  const mysql = { ...orders, engine:'mysql' as const }
+  assert.deepEqual(objectScriptActions(pg).map(item => item.action), ['create', 'drop'])
+  assert.equal(selectTopScript(pg, [orderColumns[0]]), 'SELECT\n    "Id"\nFROM "dbo"."Orders"\nLIMIT 1000;\n')
+  assert.equal(insertTemplate(mysql, [orderColumns[0]]), 'INSERT INTO `dbo`.`Orders` () VALUES ();\n')
+  assert.match(insertTemplate(pg, orderColumns), /"Version"/)
+  assert.match(updateTemplate(mysql, orderColumns), /`Version` = NULL.*\nWHERE <condition>;/)
+  assert.equal(deleteTemplate(pg), 'DELETE FROM "dbo"."Orders"\nWHERE <condition>;\n')
+  assert.equal(dropScript(mysql), 'DROP TABLE `dbo`.`Orders`;\n')
+  assert.match(newObjectScript('procedure', 'postgresql'), /LANGUAGE plpgsql/)
+  assert.match(newObjectScript('scalarFunction', 'mysql'), /DETERMINISTIC RETURN/)
+})
+
+test('routine calls include unnamed and INOUT inputs, delegate native DROP and expose supported actions', async () => {
+  const pg = { ...find('tableFunction', 'GetOrders'), engine:'postgresql' as const }
+  const mysql = { ...find('procedure', 'PurgeOrders'), engine:'mysql' as const }
+  const params = [parameter(1, null, 'int'), { ...parameter(2, 'id', 'int', true), isInputOutput:true }, parameter(3, 'result', 'int', true)]
+  assert.equal(functionSelectScript(pg, params), 'SELECT *\nFROM "dbo"."GetOrders"(NULL, NULL);\n')
+  assert.equal(executeScript(mysql, params), 'CALL `dbo`.`PurgeOrders`(NULL, @out2, @out3);\n')
+  assert.deepEqual(objectScriptActions(mysql).map(item => item.action), ['create', 'drop'])
+  assert.equal(objectScriptActions(pg)[1].label, 'Script as CREATE OR REPLACE')
+  const script = await objectScript(pg, 'drop', {
+    loadParameters:async () => [], loadColumns:async () => [],
+    loadScript:async (item, action) => `${action} ${item.name}(integer, integer)`,
+  })
+  assert.equal(script, 'drop GetOrders(integer, integer)')
+})
+
+test('relationship queries keep composite foreign keys together by source table', () => {
+  const key = { foreignKeyName:'fk', fromSchema:'sales', fromTable:'orders', fromColumn:'user', toSchema:'sales', toTable:'people', toColumn:'id', isDisabled:false }
+  const groups = relationshipGroups([key, { ...key, fromColumn:'company', toColumn:'org' }, { ...key, fromTable:'returns' }])
+  assert.deepEqual(groups.map(group => group.length), [2, 1])
+  assert.match(relationshipQuery(groups[0], 'postgresql'), /ON src\."user" = ref\."id"\n    AND src\."company" = ref\."org"\nLIMIT 1000;/)
+  assert.match(relationshipQuery(groups[1], 'mysql'), /FROM `sales`\.`returns` AS src/)
+  assert.match(relationshipQuery(groups[0], 'sqlserver'), /^SELECT TOP \(1000\)/)
+})
+
+test('PostgreSQL binding folds only unquoted names and preserves quoted case', () => {
+  const lower = { ...orders, schema:'public', name:'orders', engine:'postgresql' as const }
+  const upper = { ...lower, name:'Orders' }
+  const bindings = (sql:string) => completionContext(sql, 0, [lower, upper]).bindings.map(binding => binding.object.name)
+  assert.deepEqual(bindings('SELECT * FROM public.Orders'), ['orders'])
+  assert.deepEqual(bindings('SELECT * FROM public."Orders"'), ['Orders'])
+  assert.deepEqual(bindings('SELECT * FROM public."ORDERS"'), [])
+  const sql = 'SELECT A. FROM public.orders A'
+  assert.equal(columnBindings(completionContext(sql, sql.indexOf('.') + 1, [lower, upper]))[0].object.name, 'orders')
 })

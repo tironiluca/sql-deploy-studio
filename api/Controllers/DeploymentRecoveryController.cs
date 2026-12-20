@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,7 @@ public sealed class DeploymentRecoveryController(AppDbContext db,CryptoService c
     public async Task<IActionResult> Reconcile(Guid id,ReconcileRequest request,CancellationToken ct)
     {
         try{return await ReconcileCore(id,request,ct);}
-        catch(Exception exception) when(exception is SqlException or ArgumentException){return BadRequest(new {message="Could not inspect the original database. Check connectivity, access to migration history and receipt tables, and database lock permissions. Manual acknowledgement also needs permission to update receipt metadata."});}
+        catch(Exception exception) when(exception is DbException or ArgumentException){return BadRequest(new {message="Could not inspect the original database. Check connectivity, access to migration history and receipt tables, and database lock permissions. Manual acknowledgement also needs permission to update receipt metadata."});}
     }
 
     private async Task<IActionResult> ReconcileCore(Guid id,ReconcileRequest request,CancellationToken ct)
@@ -49,24 +50,34 @@ public sealed class DeploymentRecoveryController(AppDbContext db,CryptoService c
         var steps=await db.DeploymentSteps.Where(s=>s.DeploymentId==id).OrderBy(s=>s.StartedAtUtc).ToListAsync(ct);
         var unknown=new List<Guid>();
         var manualReviews=new List<DeploymentStep>();
-        var connections=new Dictionary<Guid,string>();
+        var connections=new Dictionary<Guid,(string Engine,string Value)>();
+        static Task<IAsyncDisposable> Lock(DbConnection db,CancellationToken token) => db is SqlConnection sql
+            ? DatabaseWriteLock.AcquireAsync(sql,30,token) : NativeMigrations.LockAsync(db,30,token);
+        static Task<DatabaseIdentity> Identity(DbConnection db,CancellationToken token) => db is SqlConnection sql
+            ? TargetMigrationJournal.IdentityAsync(sql,token) : NativeMigrations.IdentityAsync(db,token);
+        static Task<MigrationReceipt?> Receipt(DbConnection db,Guid step,CancellationToken token) => db is SqlConnection sql
+            ? TargetMigrationJournal.ReadAsync(sql,step,token) : NativeMigrations.ReadReceiptAsync(db,step,token);
+        static Task<bool> MatchesHistory(DbConnection db,DeploymentStep step,CancellationToken token) => db is SqlConnection sql
+            ? TargetMigrationJournal.CurrentHistoryMatchesAsync(sql,step,token) : NativeMigrations.HistoryMatchesAsync(db,step,token);
         foreach(var group in steps.GroupBy(s=>s.TargetId))
         {
             var target=await db.Targets.SingleOrDefaultAsync(t=>t.Id==group.Key,ct);
             if(target is null)return Conflict(new {message="An original connection is unavailable. Restore its endpoint and authorized credentials before reconciliation."});
-            connections[target.Id]=await db.ConnectionAsync(target,crypto,request.AcknowledgeUnknown?"Write":"Read");
-            await using var connection=new SqlConnection(connections[target.Id]);await connection.OpenAsync(ct);
-            await using var writeLock=await DatabaseWriteLock.AcquireAsync(connection,30,ct);
-            var identity=await TargetMigrationJournal.IdentityAsync(connection,ct);
+            var value = await db.EngineConnectionAsync(target,crypto,request.AcknowledgeUnknown?"Write":"Read",ct:ct);
+            connections[target.Id]=(target.Engine,value);
+            await using var connection=TargetConnections.Create(target.Engine,value);await connection.OpenAsync(ct);
+            await using var writeLock=await Lock(connection,ct);
+            var identity=await Identity(connection,ct);
             foreach(var step in group)
             {
                 if(step.State is StepStates.CompileChecked or StepStates.Simulated or StepStates.Failed or StepStates.Reviewed)continue;
-                if(!string.Equals(identity.Server,step.DatabaseServer,StringComparison.OrdinalIgnoreCase)||!string.Equals(identity.Database,step.DatabaseName,StringComparison.OrdinalIgnoreCase))
+                var comparison = connection is SqlConnection ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if(!string.Equals(identity.Server,step.DatabaseServer,comparison)||!string.Equals(identity.Database,step.DatabaseName,comparison))
                     return Conflict(new {message="The credential points to a different server or database than the execution journal. Configure access to the original endpoint."});
-                var receipt=await TargetMigrationJournal.ReadAsync(connection,step.Id,ct);
+                var receipt=await Receipt(connection,step.Id,ct);
                 if(receipt is not null && !TargetMigrationJournal.Matches(receipt,step))return Conflict(new {message="A SQL receipt does not match the captured operation and script hashes."});
                 if(receipt?.State==StepStates.Committed){
-                    if(!await TargetMigrationJournal.CurrentHistoryMatchesAsync(connection,step,ct)){
+                    if(!await MatchesHistory(connection,step,ct)){
                         if(!request.AcknowledgeUnknown){unknown.Add(step.Id);continue;}
                         manualReviews.Add(step);
                         step.Message="Historical commit confirmed; current migration history was reviewed manually because it differs from that receipt.";
@@ -95,14 +106,20 @@ public sealed class DeploymentRecoveryController(AppDbContext db,CryptoService c
                 await audit.SaveChangesAsync(ct);
             }
             foreach(var group in manualReviews.GroupBy(s=>s.TargetId)){
-                await using var connection=new SqlConnection(connections[group.Key]);await connection.OpenAsync(ct);
-                await using var writeLock=await DatabaseWriteLock.AcquireAsync(connection,30,ct);
+                var (engine,value) = connections[group.Key];
+                await using var connection=TargetConnections.Create(engine,value);await connection.OpenAsync(ct);
+                await using var writeLock=await Lock(connection,ct);
+                var identity=await Identity(connection,ct);
+                var comparison = connection is SqlConnection ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (group.Any(step=>!string.Equals(identity.Server,step.DatabaseServer,comparison) || !string.Equals(identity.Database,step.DatabaseName,comparison)))
+                    return Conflict(new {message="Database identity changed during review."});
                 foreach(var step in group){
-                    var receipt=await TargetMigrationJournal.ReadAsync(connection,step.Id,ct);
+                    var receipt=await Receipt(connection,step.Id,ct);
                     if(receipt is not null && !TargetMigrationJournal.Matches(receipt,step))return Conflict(new {message="A database receipt changed during review. Inspect it before retrying."});
                     if(receipt?.State==StepStates.Committed){step.State=StepStates.Committed;continue;}
                     if(receipt?.State==StepStates.Failed){step.State=StepStates.Failed;continue;}
-                    if(receipt is not null)await connection.ExecuteAsync(new CommandDefinition("UPDATE dbo.__schema_migration_steps SET state='Reviewed',finished_at=SYSUTCDATETIME() WHERE step_id=@stepId AND operation_id=@operationId AND state IN('Running','Reviewed')",new {stepId=step.Id,operationId=id},commandTimeout:30,cancellationToken:ct));
+                    if (receipt is not null && connection is not SqlConnection) await NativeMigrations.ReviewAsync(connection,step.Id,id,ct);
+                    else if(receipt is not null)await connection.ExecuteAsync(new CommandDefinition("UPDATE dbo.__schema_migration_steps SET state='Reviewed',finished_at=SYSUTCDATETIME() WHERE step_id=@stepId AND operation_id=@operationId AND state IN('Running','Reviewed')",new {stepId=step.Id,operationId=id},commandTimeout:30,cancellationToken:ct));
                 }
             }
         }

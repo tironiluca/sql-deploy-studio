@@ -1,0 +1,75 @@
+name: Database engine integration
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'tests/**'
+      - 'web/**'
+      - '.github/workflows/multi-engine.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: studio_ci_fixture_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: studio_ci_fixture_password
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: studio_integration
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s --health-timeout 5s --health-retries 15
+    env:
+      SQLDEPLOY_TEST_POSTGRES_CONNECTION: 'Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=studio_ci_fixture_password;SSL Mode=Disable'
+      SQLDEPLOY_TEST_MYSQL_CONNECTION: 'Server=127.0.0.1;Port=3306;Database=studio_integration;User ID=root;Password=studio_ci_fixture_password;SSL Mode=Required'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: API tests (including live PostgreSQL and MySQL)
+        run: dotnet test tests/SqlDeploy.Api.Tests --configuration Release
+      - name: Web checks
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Browser regression tests
+        working-directory: web
+        run: npx playwright test

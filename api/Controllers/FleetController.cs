@@ -50,13 +50,14 @@ public class FleetController : ControllerBase
         if((_db.Permissions & (WorkspacePermission.Deploy|WorkspacePermission.Query))!=(WorkspacePermission.Deploy|WorkspacePermission.Query))return Forbid();
         var target=await _db.Targets.AsNoTracking().SingleOrDefaultAsync(t=>t.Id==targetId,ct);
         if(target is null)return NotFound();
-        var connection=await _db.ConnectionAsync(target,_crypto,"Read");
+        var connection=await _db.EngineConnectionAsync(target,_crypto,"Read");
         try {
-            var entries=await new OrphanedHistoryService(_configuration).PreviewAsync(connection,_parser.Load(_migrationsPath),ct);
+            var entries=await new OrphanedHistoryService(_configuration).PreviewAsync(connection,_parser.Load(_migrationsPath),ct,target.Engine);
             return Ok(new {targetId=target.Id,targetName=target.Name,entries});
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested) { throw; }
-        catch(Exception ex) { return BadRequest(new {message=ErrorRedactor.Sanitize(ex.Message,[connection])}); }
+        catch(Exception ex) { return BadRequest(new {message=target.Engine == DatabaseEngines.SqlServer
+            ? ErrorRedactor.Sanitize(ex.Message,[connection]) : "History unavailable or changed. Check the database, grants and outstanding migrations, then refresh Fleet."}); }
     }
 
     [HttpPost("orphaned-history/delete")]
@@ -70,18 +71,19 @@ public class FleetController : ControllerBase
         if(await _db.Deployments.AnyAsync(d=>d.TargetIds.Contains(target.Id) && d.ReconciledAtUtc==null &&
             (d.Status==DeploymentStatuses.NeedsReconciliation || d.Status==DeploymentStatuses.PartiallyApplied || d.Status==DeploymentStatuses.RollbackFailed),ct))
             return Conflict(new {message="Reconcile this connection's unresolved deployment before deleting migration history."});
-        var connection=await _db.ConnectionAsync(target,_crypto,"Write");
+        var connection=await _db.EngineConnectionAsync(target,_crypto,"Write");
         // Persist the exact requested scope before any target history is changed.
         _db.AuditEvents.AddRange(request.Entries.Select(entry=>new AuditEvent {WorkspaceId=_db.ActiveWorkspace,ActorUserId=_db.ActorUserId,
             Action="RequestDeleteOrphanedMigrationHistory",ResourceType="TargetMigration",ResourceId=$"{target.Id}/{entry.Version}"}));
         await _db.SaveChangesAsync(ct);
         try {
-            var deletedVersions=await new OrphanedHistoryService(_configuration).DeleteAsync(connection,()=>_parser.Load(_migrationsPath),request.Entries,ct);
+            var deletedVersions=await new OrphanedHistoryService(_configuration).DeleteAsync(connection,()=>_parser.Load(_migrationsPath),request.Entries,ct,target.Engine);
             Serilog.Log.Information("Deleted orphaned migration history {Versions} on {Target} by {User}",deletedVersions,target.Name,CurrentUser);
             return Ok(new {targetId=target.Id,deletedVersions});
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested) { throw; }
-        catch(Exception ex) { return BadRequest(new {message=ErrorRedactor.Sanitize(ex.Message,[connection])}); }
+        catch(Exception ex) { return BadRequest(new {message=target.Engine == DatabaseEngines.SqlServer
+            ? ErrorRedactor.Sanitize(ex.Message,[connection]) : "History unavailable or changed. Check the database, grants and outstanding migrations, then refresh Fleet."}); }
     }
 
     // How far each connection has wandered from a stored snapshot. Read-only on the targets.
@@ -90,6 +92,7 @@ public class FleetController : ControllerBase
     {
         var snapshot = await _db.SchemaSnapshots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == request.SnapshotId, ct);
         if (snapshot is null) return BadRequest(new { message = "Choose a baseline snapshot." });
+        await EnvironmentVisibility.RequireSnapshotAsync(_db, snapshot);
         var targets = await SelectTargetsAsync(request.TargetIds, request.Tags);
         if (targets.Count == 0) return BadRequest(new { message = "There are no matching connections." });
         var overrides = new SchemaCompareService.ConstraintNameOverrides(
@@ -118,12 +121,13 @@ public class FleetController : ControllerBase
             return BadRequest(new { message = $"Verification applies and rolls back migrations for real, so it only runs on a connection tagged {string.Join(" or ", allowed)}. Add one of those tags to \"{scratch.Name}\" if it is safe to modify." });
         if (request.Versions is not { Length: > 0 }) return BadRequest(new { message = "Choose at least one migration to verify." });
 
+        await _db.RequireEnvironmentAsync(scratch, WorkspacePermission.Query | WorkspacePermission.Deploy);
         var gate = VerifyGates.GetOrAdd(scratch.Id, _ => new SemaphoreSlim(1, 1));
         if (!await gate.WaitAsync(0)) return Conflict(new { message = "A verification is already running on this connection." });
         try
         {
             Serilog.Log.Information("Migration verification of {Versions} on {Scratch} requested by {User}", request.Versions, scratch.Name, CurrentUser);
-            var result = await _verify.VerifyAsync(await _db.ConnectionAsync(scratch, _crypto, "Write"), scratch.Name, _parser.Load(_migrationsPath), request.Versions, CurrentUser);
+            var result = await _verify.VerifyAsync(await _db.EngineConnectionAsync(scratch, _crypto, "Write"), scratch.Name, _parser.Load(_migrationsPath), request.Versions, CurrentUser, scratch.Engine, HttpContext?.RequestAborted ?? default);
             return Ok(result);
         }
         finally { gate.Release(); }
@@ -133,12 +137,12 @@ public class FleetController : ControllerBase
     // same case-insensitive match the Deploy page's tag filter uses); otherwise all.
     private async Task<List<Target>> SelectTargetsAsync(Guid[]? ids, string[]? tags)
     {
-        var all = await _db.Targets.AsNoTracking().Where(t => t.Engine == DatabaseEngines.SqlServer).OrderBy(t => t.Name).ToListAsync();
+        var all = await _db.Targets.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
         if (ids is { Length: > 0 } && ids.Distinct().Any(id => all.All(t => t.Id != id))) throw new UnauthorizedAccessException("One or more connections are unavailable.");
         var wanted = (tags ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToArray();
         var selected = ids is { Length: > 0 } ? all.Where(t => ids.Contains(t.Id)).ToList()
           : wanted.Length > 0 ? all.Where(t => t.Tags.Any(tag => wanted.Contains(tag, StringComparer.OrdinalIgnoreCase))).ToList() : all;
-        foreach (var target in selected) target.EncryptedConnectionString = _crypto.Encrypt(await _db.ConnectionAsync(target, _crypto));
+        foreach (var target in selected) target.EncryptedConnectionString = _crypto.Encrypt(await _db.EngineConnectionAsync(target, _crypto));
         return selected;
     }
 }

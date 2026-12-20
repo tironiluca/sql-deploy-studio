@@ -151,7 +151,7 @@ export default function QueryResultsGrid({ result, targetId, targetName, sql, fo
       const value = filtered[row]?.values[column]
       if (looksLikeJson(value)) items.push({ label:'View JSON', onSelect:() => openJson(`${columnLabel(column)} · row ${row + 1}`, value, trigger) })
     }
-    setMenu({ x:atPointer ? event.clientX : bounds.left, y:atPointer ? event.clientY : bounds.bottom, label:`Actions for ${columnNames[column]}`, items })
+    setMenu({ x:atPointer ? event.clientX : bounds.left, y:atPointer ? event.clientY : bounds.bottom, label:`Actions for ${columnNames[column]}`, items, anchor:trigger })
   }
   function handleKey(event:KeyboardEvent<HTMLTableCellElement>, row:number, column:number) {
     if (event.target !== event.currentTarget) return

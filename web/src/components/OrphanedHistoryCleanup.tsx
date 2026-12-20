@@ -43,7 +43,7 @@ export default function OrphanedHistoryCleanup({ targetId, targetName, onClose, 
 
   return <section className="fleet-cleanup" aria-labelledby="fleet-cleanup-heading">
     <h4 id="fleet-cleanup-heading" ref={heading} tabIndex={-1}>Clear orphaned history — {preview?.targetName ?? targetName}</h4>
-    <p>This permanently deletes the selected records from <code>dbo.__schema_migrations</code> on this connection. Application tables, application data, and deployment logs are retained. If a deleted script is restored, it will be pending and can run again.</p>
+    <p>This permanently deletes the selected records from <code>__schema_migrations</code> on this connection. Application tables, application data, and deployment logs are retained. If a deleted script is restored, it will be pending and can run again.</p>
     {loading && <p className="hint">Reading orphaned history…</p>}
     {preview && <fieldset disabled={busy || loading}>
       <legend>History entries to delete</legend>

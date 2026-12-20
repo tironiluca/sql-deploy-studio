@@ -149,7 +149,8 @@ namespace SqlDeploy.Api.Controllers {
       var plan = d.PlanId is {} planId ? DeploymentPlanner.ValidateBinding(await DeploymentPlanner.GetAsync(_db,planId),d) : null;
       if(_db.ActiveWorkspace is not null && (await EnvironmentVisibility.TargetsAsync(_db,d.TargetIds,WorkspacePermission.Approve,plan)).Count==0 && d.TargetIds.Length>0)return Forbid();
       var migrations = d.ReleaseId.HasValue ? await ReleaseService.MigrationsAsync(_db, d) : _migrationParser.Load(_migrationsPath);
-      if(plan is not null)migrations=migrations.Select(m=>m with {UpSql=TypedSqlParameters.RenderIdentifiers(m.UpSql,plan.Identifiers),DownSql=TypedSqlParameters.RenderIdentifiers(m.DownSql,plan.Identifiers)}).ToArray();
+      if(plan is not null)migrations=DeploymentPlanner.RenderMigrations(migrations,targets,plan);
+      var engine = targets.Count > 0 ? DeploymentPlanner.TargetEngine(targets) : DatabaseEngines.SqlServer;
       var frozenFindings = d.ReleaseId.HasValue ? ReleaseService.Read(await ReleaseService.GetAsync(_db, d.ReleaseId.Value), d.ReleaseSha256).Migrations.ToDictionary(m => m.Migration.Version) : null;
       var selectedVersions = d.Versions.Length == 0
         ? migrations
@@ -159,9 +160,9 @@ namespace SqlDeploy.Api.Controllers {
       // otherwise. They are advisory and never block an approval.
       var previewMigrations = d.Mode == DeployMode.Rollback
         ? selectedVersions.Where(m => !string.IsNullOrWhiteSpace(d.ToVersion) && string.Compare(m.Version, d.ToVersion, StringComparison.Ordinal) > 0)
-          .Reverse().Select(m => new DeploymentPreviewMigrationView(m.Version, "Down", m.DownSql, frozenFindings?.GetValueOrDefault(m.Version)?.DownFindings ?? MigrationLinter.AnalyzeScript(m.DownSql).ToArray(), m.TransactionMode.ToString())).ToArray()
+          .Reverse().Select(m => new DeploymentPreviewMigrationView(m.Version, "Down", m.DownSql, engine != DatabaseEngines.SqlServer ? MigrationLinter.AnalyzeNativeDirection(m,engine,"Down").ToArray() : frozenFindings?.GetValueOrDefault(m.Version)?.DownFindings ?? MigrationLinter.AnalyzeScript(m.DownSql).ToArray(), m.TransactionMode.ToString())).ToArray()
         : selectedVersions.Select(m => new DeploymentPreviewMigrationView(m.Version, "Up", m.UpSql,
-            frozenFindings?.GetValueOrDefault(m.Version)?.Findings ?? MigrationLinter.AnalyzeScript(m.UpSql).Concat(string.IsNullOrWhiteSpace(m.DownSql) ? MigrationLinter.Analyze(m).Where(f => f.Code == "NO_DOWN") : []).ToArray(), m.TransactionMode.ToString())).ToArray();
+            engine != DatabaseEngines.SqlServer ? MigrationLinter.AnalyzeNativeDirection(m,engine,"Up").ToArray() : frozenFindings?.GetValueOrDefault(m.Version)?.Findings ?? MigrationLinter.AnalyzeScript(m.UpSql).Concat(string.IsNullOrWhiteSpace(m.DownSql) ? MigrationLinter.Analyze(m).Where(f => f.Code == "NO_DOWN") : []).ToArray(), m.TransactionMode.ToString())).ToArray();
 
       return Ok(new DeploymentApprovalPreviewView(
         d.Id, d.Mode, d.RequestedBy, d.CreatedAt, d.ToVersion,
@@ -184,7 +185,7 @@ namespace SqlDeploy.Api.Controllers {
         return BadRequest(new { message = "Use a shared project workspace for changes that need independent approval." });
       ProfileBinding[] bindings = [];
       if (_db.ActiveWorkspace is not null) {
-        try { bindings = await _db.BindProfilesAsync(targetIds, req.Mode != DeployMode.DryRunCompile, req.ProfileSelections); }
+        try { bindings = await _db.BindProfilesAsync(targetIds, req.Mode != DeployMode.DryRunCompile, req.ProfileSelections, allowNative:true); }
         catch (UnauthorizedAccessException) { return NotFound(new { message = "One or more connections are unavailable." }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
       }

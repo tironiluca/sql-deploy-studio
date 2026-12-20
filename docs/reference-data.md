@@ -1,10 +1,13 @@
 # Reference data comparison
 
 Use **Reference Data** to select one or more lookup/configuration tables from a
-single source and generate inserts and updates for a destination. Select up to
+single source and generate inserts and updates for a destination on the same
+engine (SQL Server, PostgreSQL, or MySQL). Select up to
 20 tables using the searchable source catalog. Tables without primary keys are
 unavailable. Primary keys (including composite key order) must match on both
-connections. Identity primary keys are preserved automatically.
+connections. Identity primary keys are preserved automatically. Native engines use exact
+metadata names. For MySQL, use the logical schema `current` on both connections;
+each connection reads its selected database and only InnoDB tables are supported.
 
 The preview lists tables in dependency order, derived from enabled foreign keys
 on both databases. Parent tables are written before children; rollback uses the
@@ -17,8 +20,10 @@ migration too. Row selections must include any prerequisite inserts.
 Generate a reviewed data migration, then choose **Open update script in Query**
 to open its current, edited forward SQL in a new query tab with only the
 destination connection enabled (and selected for autocomplete). The Query script
-has its own atomic transaction with error rollback; it omits the migration's
-Down SQL. Opening a script does not execute it. Alternatively, save it as a
+has its own transaction and omits the migration's
+Down SQL. Run the entire native script and roll back on error; the application
+closes the native query session on failure. Opening a script does not execute it.
+Alternatively, save it as a
 migration and use Deploy for release approval and SQL validation.
 The selection, comparison and edited draft are retained when switching between
 Reference Data and Query; changing workspaces or reloading clears them.
@@ -45,13 +50,22 @@ money/smallmoney, bit, bounded char/varchar/nchar/nvarchar, GUID, date/time and
 datetime types, and bounded binary/varbinary. Floating point, XML, specialized
 types, unbounded/max columns and larger decimals require dedicated migrations.
 Computed, generated and rowversion columns are excluded and cannot be keys.
+PostgreSQL and MySQL support bounded text and binary values, integral types,
+declared decimals (precision up to 28), and date/datetime values without time
+zones. PostgreSQL also supports booleans and UUIDs. Unsupported types such as
+arrays, JSON, floating-point, timezone-aware timestamps, and custom types must
+be explicitly ignored (when not keys) or migrated separately.
 Captures allow at most 64 columns and 2,000 rows (the UI uses 1,000), with bounded
 cell and total payload sizes. Comparison rejects truncated captures.
 
 Choose identity behavior explicitly: **Reject**, **Preserve** (identity columns
-must be keys and the script uses `IDENTITY_INSERT`), or **Ignore** (use other
+must be keys and the script uses SQL Server `IDENTITY_INSERT`, PostgreSQL
+`OVERRIDING SYSTEM VALUE`, or ordinary explicit MySQL identity inserts), or
+**Ignore** (use other
 declared keys and let the destination allocate identities). Ignored identity
 values and identity counters are outside Up/Down restoration guarantees.
+PostgreSQL identity/serial sequences are not advanced by explicit key inserts;
+review sequence maintenance before any subsequent ordinary insert.
 Ignored required columns must have suitable destination defaults, or inserts
 will fail and roll back. Relationships, triggers and constraints remain active;
 test the migration in a disposable database before approval.
@@ -63,7 +77,8 @@ Changing data, credential selections or connection bindings requires a fresh
 comparison. Deletes require both explicit enablement and selected row IDs.
 
 Generated Up and Down scripts require an atomic migration transaction. They
-lock the destination table, check the compared column metadata and every
+lock the destination table (MySQL: InnoDB locking read in an atomic
+repeatable-read or serializable transaction), check the compared column metadata and every
 compared row plus row count before writing, and check the resulting state.
 Changed rows block execution after approval as well as before generation.
 The lock can block other clients; use small reference tables and maintenance

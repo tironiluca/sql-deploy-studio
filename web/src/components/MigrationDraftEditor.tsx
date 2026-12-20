@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import * as api from '../api'
 import { errorMessage } from '../errors'
+import type { DatabaseEngine } from '../connections'
 import { referenceQueryScript } from '../sql/referenceData'
 
 type Props = {
+  engine?: DatabaseEngine
   draft: api.SchemaMigrationDraft
   onClose: () => void
   // Opens the Deploy page with the saved migration ticked.
@@ -14,7 +16,7 @@ type Props = {
 
 // A Schema Compare result as migration-file text, for a person to read, edit and save.
 // Nothing is run: saving only writes the file to the migrations folder.
-export default function MigrationDraftEditor({ draft, onClose, onOpenDeploy, onSaved, onOpenQuery }: Props) {
+export default function MigrationDraftEditor({ engine, draft, onClose, onOpenDeploy, onSaved, onOpenQuery }: Props) {
   const [fileName, setFileName] = useState(draft.fileName)
   const [content, setContent] = useState(draft.content)
   const [saving, setSaving] = useState(false)
@@ -38,7 +40,7 @@ export default function MigrationDraftEditor({ draft, onClose, onOpenDeploy, onS
     </div>
     <textarea className="textarea" aria-label="Migration SQL" spellCheck={false} value={content} disabled={!!saved || saving} onChange={event => setContent(event.target.value)} />
     {error && <p className="error-message" role="alert">{error}</p>}
-    {onOpenQuery && <button className="btn" disabled={saving || !content.trim()} onClick={()=>{try{onOpenQuery(referenceQueryScript(content))}catch(e){setError(errorMessage(e,'Could not open the forward script.'))}}}>Open update script in Query</button>}
+    {onOpenQuery && <button className="btn" disabled={saving || !content.trim()} onClick={()=>{try{onOpenQuery(referenceQueryScript(content, engine))}catch(e){setError(errorMessage(e,'Could not open the forward script.'))}}}>Open update script in Query</button>}
     {saved
       ? <div className="button-row"><p className="success-message" role="status">Saved {saved.file} (version {saved.version}).</p>
         {onOpenDeploy && <button className="btn" onClick={() => onOpenDeploy([saved.version])}>Open in Deploy</button>}</div>

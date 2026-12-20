@@ -45,8 +45,23 @@ async function selectInputs(page: Page) {
   await page.getByRole('checkbox', { name: /0001_create_users/ }).check()
   await page.getByRole('button', { name: 'Next: Connections', exact: true }).click()
   await page.getByRole('checkbox', { name: /Development/ }).check()
-  await expect(page.getByRole('checkbox', { name: /Reporting warehouse/ })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: /Reporting warehouse MySQL/ })).toBeVisible()
 }
+
+test('offers native deployment targets and prevents mixed-engine requests', async ({ page }) => {
+  const { writes } = await setup(page)
+  await selectInputs(page)
+  const mysql = page.getByRole('checkbox', { name: /Reporting warehouse MySQL/ })
+  await mysql.check()
+  const submit = page.getByRole('button', { name: 'Request approval', exact: true })
+  await expect(page.getByText('Choose connections for a single database engine.')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Development/ }).uncheck()
+  await expect(submit).toBeEnabled()
+  await submit.click()
+  await expect(page.getByRole('status')).toHaveText('Awaiting approval')
+  expect(writes).toEqual([{ mode: 'Apply', targetIds: ['reporting'], versions: ['0001'], toVersion: '' }])
+})
 
 test('requests only the selected second script when the first script is unchecked', async ({ page }) => {
   const { writes } = await setup(page)

@@ -16,7 +16,9 @@ public sealed class ReferenceDataPreview : IWorkspaceResource
 public sealed record ReferenceTableSpec(string Schema, string Table, string[] Keys, string[]? IgnoredColumns=null,
     string StringComparison="Ordinal", string IdentityMode="Reject", int MaxRows=1000);
 public sealed record ReferenceCompareRequest(Guid SourceTargetId, Guid DestinationTargetId, ReferenceTableSpec Table);
-public sealed record ReferenceColumn(string Name,string Type,bool Identity=false,int Size=0,byte Precision=0,byte Scale=0,bool Nullable=true);
+public sealed record ReferenceColumn(string Name,string Type,bool Identity=false,int Size=0,byte Precision=0,byte Scale=0,bool Nullable=true,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? NativeType = null);
 public sealed record ReferenceRows(ReferenceColumn[] Columns,string?[][] Rows);
 public sealed record ReferenceChange(string Id,string Kind,string Key,string?[]? Before,string?[]? After);
 public sealed record ReferenceCapture(ReferenceRows Source,ReferenceRows Destination);

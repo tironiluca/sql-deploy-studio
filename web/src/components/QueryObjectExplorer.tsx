@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { DatabaseColumn, DatabaseObject, DatabaseParameter } from '../api'
+import type { DatabaseRelationship, DatabaseColumn, DatabaseObject, DatabaseParameter } from '../api'
 import type { QueryMetadata } from './QueryEditor'
 import { objectKey, qualifiedName, quoteIdentifier } from '../sql/completion'
-import { hasColumns, isFunction, newObjectLabel, newObjectScript, objectActionGroups, objectLabels, objectScript, objectTypes, type ObjectAction } from '../sql/explorer'
+import { hasColumns, isFunction, newObjectLabel, newObjectScript, objectActionGroups, objectLabels, objectScript, objectTypes, relationshipGroups, relationshipQuery, type ObjectAction } from '../sql/explorer'
 import { errorMessage } from '../errors'
 import ContextMenu, { type ContextMenuItem, type ContextMenuState } from './ContextMenu'
 import ExplorerIcon, { type IconName } from './ExplorerIcon'
@@ -11,9 +11,8 @@ const typeIcon:Record<DatabaseObject['type'], IconName> = {
   table:'table', view:'view', procedure:'procedure', scalarFunction:'function', tableFunction:'function',
   userDefinedType:'type', tableType:'type', synonym:'synonym',
 }
-// Procedures and scalar functions are described by their parameters; tables, views, table-valued
-// functions and table types by their columns. Data types and synonyms carry their detail in the catalog.
-const showsParameters = (object:DatabaseObject) => object.type === 'procedure' || object.type === 'scalarFunction'
+// PostgreSQL set-returning functions expose their input and output parameters.
+const showsParameters = (object:DatabaseObject) => object.type === 'procedure' || object.type === 'scalarFunction' || (object.type === 'tableFunction' && object.engine === 'postgresql')
 const catalogDetail = (object:DatabaseObject) => object.type === 'synonym'
   ? `For ${object.baseObjectName ?? 'an unknown object'}`
   : `${object.baseType ?? 'Unknown base type'} · ${object.isNullable ? 'nullable' : 'not null'}`
@@ -54,7 +53,7 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
     event.preventDefault()
     const box = (trigger ?? event.currentTarget).getBoundingClientRect(), positioned = event.clientX !== 0 || event.clientY !== 0
     menuTrigger.current = trigger
-    setMenu({ x:positioned ? event.clientX : box.left, y:positioned ? event.clientY : box.bottom, label, items })
+    setMenu({ x:positioned ? event.clientX : box.left, y:positioned ? event.clientY : box.bottom, label, items, anchor:trigger ?? event.currentTarget })
   }
 
   // Scripts open in a new SQL tab for review; nothing runs until the user runs it.
@@ -73,7 +72,7 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
   }
   const objectItems = (object:DatabaseObject):ContextMenuItem[] => objectActionGroups(object).flatMap((group, groupIndex) =>
     group.map(({ action, label }, index) => ({ label, onSelect:() => void runAction(object, action), separatorBefore:groupIndex > 0 && index === 0 })))
-  const groupItems = (type:DatabaseObject['type']):ContextMenuItem[] => [{ label:newObjectLabel(type), onSelect:() => { setScriptError(''); onOpenScript(newObjectScript(type)) } }]
+  const groupItems = (type:DatabaseObject['type']):ContextMenuItem[] => [{ label:newObjectLabel(type), onSelect:() => { setScriptError(''); onOpenScript(newObjectScript(type, metadata.engine)) } }]
 
   function changeTree(patch:Partial<ObjectTreeState>) {
     const next = { ...tree, ...patch }
@@ -114,6 +113,7 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
   return <>
     {!embedded && <input className="input query-object-filter" type="search" aria-label="Filter database objects" placeholder="Filter database objects…" value={filter} onChange={e => setFilter(e.target.value)} />}
     <div className={`query-object-list${embedded ? ' query-object-list-embedded' : ''}`}>
+      {!embedded && <Relationships metadata={metadata} filter={filter} onOpenScript={onOpenScript} />}
       {scripting && <p className="query-sidebar-hint" role="status">Scripting {scripting}…</p>}
       {notice && <p className="query-sidebar-hint" role="status">{notice}</p>}
       {scriptError && <p className="error-message" role="alert">{scriptError}</p>}
@@ -145,9 +145,9 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
                   ? <p className="query-sidebar-hint">{catalogDetail(object)}</p>
                   : parameterised
                   ? (parameters[key]?.length
-                      ? parameters[key].map(parameter => <span key={parameter.ordinal} className="query-object-parameter"><span>{parameter.name ?? `@${parameter.ordinal}`}</span><small>{parameter.type}{parameter.isOutput ? ' · out' : ''}</small></span>)
+                      ? parameters[key].map(parameter => <span key={parameter.ordinal} className="query-object-parameter"><span>{parameter.name ?? `@${parameter.ordinal}`}</span><small>{parameter.type}{parameter.isInputOutput ? ' · in/out' : parameter.isOutput ? ' · out' : ''}</small></span>)
                       : (loading !== key && !errors[key] && <p className="query-sidebar-hint">No parameters.</p>))
-                  : columns[key]?.map(column => <button type="button" key={column.ordinal} title={`Insert ${column.name} (${column.type}${column.isNullable ? ', nullable' : ''})`} onClick={() => onInsert(quoteIdentifier(column.name))}><span>{column.name}</span><small>{column.type}</small></button>)}
+                  : columns[key]?.map(column => <button type="button" key={column.ordinal} title={`Insert ${column.name} (${column.type}${column.isNullable ? ', nullable' : ''})`} onClick={() => onInsert(quoteIdentifier(column.name, object.engine))}><span>{column.name}</span><small>{column.type}</small></button>)}
               </div>}
             </div>
           })}
@@ -156,4 +156,42 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
     </div>
     {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
   </>
+}
+
+function Relationships({metadata, filter, onOpenScript}:Pick<Props,'metadata'|'onOpenScript'> & {filter:string}) {
+  const [expanded, setExpanded] = useState(false)
+  const [keys, setKeys] = useState<DatabaseRelationship[][]>()
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!expanded || keys) return
+    let active = true
+    setError('')
+    metadata.loadRelationships().then(rows => {
+      if (active) setKeys(relationshipGroups(rows))
+    }).catch(e => { if (active) setError(errorMessage(e, 'Could not load relationships.')) })
+    return () => { active = false }
+  }, [expanded, metadata, keys])
+
+  const visible = keys?.filter(([row]) => [row.foreignKeyName, `${row.fromSchema}.${row.fromTable}`, `${row.toSchema}.${row.toTable}`]
+    .some(field => field.toLocaleLowerCase().includes(filter.toLocaleLowerCase())))
+  return <div className="query-object-group">
+    <button type="button" className="query-object-group-header" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      <ExplorerIcon name="chevron" expanded={expanded}/><ExplorerIcon name="folder"/>Foreign keys
+      {visible && <span className="query-object-group-count">{visible.length}</span>}
+    </button>
+    {expanded && <div className="query-object-columns">
+      {error ? <p role="alert">{error}</p> : !visible ? <p role="status">Loading relationships…</p>
+        : !visible.length ? <p className="query-sidebar-hint">No matching foreign keys.</p>
+        : visible.map((key, index) => {
+          const row = key[0]
+          const label = `${row.fromSchema}.${row.fromTable} → ${row.toSchema}.${row.toTable}`
+          return <button key={index} type="button" title={`Open JOIN for ${row.foreignKeyName} in a new tab`}
+              onClick={() => onOpenScript(relationshipQuery(key, metadata.engine))}>
+            <span>{label}</span>
+            <small>{row.foreignKeyName}{row.isDisabled ? ' · disabled' : ''} · {key.map(pair => `${pair.fromColumn} → ${pair.toColumn}`).join(', ')}</small>
+          </button>
+        })}
+    </div>}
+  </div>
 }

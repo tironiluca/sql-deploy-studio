@@ -33,19 +33,24 @@ public sealed class SchemaDriftService
     {
         // The baseline defines what "complete" means: capturing a connection with
         // more object types than the snapshot holds would report them all as extra.
-        var snapshotTypes = snapshot.ObjectTypes.Length > 0 ? snapshot.ObjectTypes : SchemaCompareService.SupportedObjectTypes.ToArray();
+        var snapshotTypes = NativeSchema.Types(snapshot.Engine, snapshot.ObjectTypes);
         var types = requestedTypes?.Where(t => snapshotTypes.Contains(t, StringComparer.OrdinalIgnoreCase)).ToArray() is { Length: > 0 } subset ? subset : snapshotTypes;
         var typeSet = types.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var comparer = snapshot.Engine == DatabaseEngines.SqlServer ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var baseline = (JsonSerializer.Deserialize<List<SchemaSnapshotObject>>(snapshot.Content) ?? [])
             .Where(o => typeSet.Contains(o.Type) && !MigrationVerifyService.IsHistoryTable(o.Key))
-            .ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(o => o.Key, comparer);
 
         using var gate = new SemaphoreSlim(_maxConcurrency);
         var results = await Task.WhenAll(targets.Select(async target =>
         {
             await gate.WaitAsync(ct);
-            try { return await CompareTargetAsync(target, baseline, types, options, overrides); }
+            try
+            {
+                if (target.Engine != snapshot.Engine) return new SchemaDriftTargetView(target.Id, target.Name, target.Tags, NativeSchema.DifferentEngines, 0, 0, 0, 0, false, [], false);
+                return await CompareTargetAsync(target, baseline, types, options, overrides, ct);
+            }
             finally { gate.Release(); }
         }));
         return new SchemaDriftView(snapshot.Id, Label(snapshot), types, baseline.Count,
@@ -53,15 +58,16 @@ public sealed class SchemaDriftService
     }
 
     private async Task<SchemaDriftTargetView> CompareTargetAsync(Target target, IReadOnlyDictionary<string, SchemaSnapshotObject> baseline, string[] types,
-        SchemaCompareOptions? options, SchemaCompareService.ConstraintNameOverrides? overrides)
+        SchemaCompareOptions? options, SchemaCompareService.ConstraintNameOverrides? overrides, CancellationToken ct)
     {
         try
         {
-            var live = (await SchemaCompareService.CaptureSchemaAsync(_crypto.Decrypt(target.EncryptedConnectionString), types))
+            var live = (await NativeSchema.CaptureAsync(target.Engine, _crypto.Decrypt(target.EncryptedConnectionString), types, ct))
                 .Where(kv => !MigrationVerifyService.IsHistoryTable(kv.Key))
-                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(kv => kv.Key, kv => kv.Value, target.Engine == DatabaseEngines.SqlServer ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             return Summarize(target, SchemaCompareService.Compare(baseline, live, options, overrides));
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             return new SchemaDriftTargetView(target.Id, target.Name, target.Tags, ex.Message, 0, 0, 0, 0, false, [], false);

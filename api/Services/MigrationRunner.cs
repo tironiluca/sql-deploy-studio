@@ -27,6 +27,35 @@ END";
         lockTimeout=Math.Clamp(configuration?.GetValue("Deployment:DatabaseLockTimeoutSeconds",30)??30,1,600);
     }
 
+    internal async Task RunNativeAsync(string engine, string value, IReadOnlyList<Migration> all, Models.DeployMode mode,
+        string[] versions, string user, MigrationRunObserver observer, Func<string,Task> publish,
+        Func<string,System.Data.Common.DbConnection,System.Data.Common.DbTransaction?,CancellationToken,Task> validate, CancellationToken ct)
+    {
+        var plan = observer.Plan ?? throw new InvalidOperationException("Native migrations require a plan.");
+        var direction = mode == Models.DeployMode.Rollback ? "Down" : "Up";
+        var dryRun = mode switch
+        {
+            Models.DeployMode.DryRunCompile => DryRunMode.CompileOnly,
+            Models.DeployMode.DryRunTransaction => DryRunMode.TransactionSimulated,
+            _ => DryRunMode.None
+        };
+        try
+        {
+            await using var db = TargetConnections.Create(engine,value);
+            await db.OpenAsync(ct);
+            var identity = await NativeMigrations.IdentityAsync(db,ct);
+            await using var slot = await servers.AcquireAsync(identity.Server,ct);
+            await using var lease = await NativeMigrations.LockAsync(db,lockTimeout,ct);
+            var selected = direction == "Down" ? plan.Steps.Select(step => step.Version).ToArray() : versions;
+            await NativeMigrations.RunLockedAsync(db,all,selected,direction,user,ct,observer,dryRun,timeout,publish,validate);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Native migration failed. Check database access, history and the reviewed SQL.");
+        }
+    }
+
     public async Task EnsureHistoryTableAsync(string connectionString)
     {
         await using var session=await OpenLockedAsync(connectionString,default);

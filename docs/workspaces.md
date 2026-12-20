@@ -32,7 +32,7 @@ In **Available Connections**, choose **Add connection**, select **Database engin
 
 PostgreSQL and MySQL use explicit usernames and passwords. The form defaults to TLS with certificate and host verification. Keep verification enabled for production. The API accepts a [limited set of connection options](api-reference.md#post-apitargets). Use a database login with only the required privileges.
 
-All three engines support encrypted profiles, sharing, discovery, connection tests, dashboard probes and [interactive SQL](query-workspace.md#database-engines). Deployments, background jobs, bulk import, object browsing, MCP, schema tools, cloning, fleet and reference data operations require SQL Server. For SQL Server deployments, specify the database explicitly. Choose **Use a connection string** for additional SqlClient options.
+All three engines support encrypted profiles, sharing, discovery, connection tests, dashboard probes and [interactive SQL](query-workspace.md#database-engines). Deployment, background access, schema tools and other workflows support native engines subject to the [engine compatibility matrix](multi-engine.md). Explicit database names are recommended for all deployment connections. Choose **Use a connection string** for additional supported connection options.
 
 Select **Discover databases** to list up to 250 databases visible to the entered login. Choose a database from the result and select **Add** to save the connection. Discovery requires Query and Manage Connections permissions in the selected workspace. Discovery runs against the entered SQL endpoint and does not save credentials.
 

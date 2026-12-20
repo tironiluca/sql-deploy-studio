@@ -14,6 +14,15 @@ modules, server objects, caller-dependent resolution and other uncaptured featur
 are not proven covered. A missing edge never establishes that a change is safe.
 Catalogs exceeding 5,000 objects or reference limits are explicitly partial.
 
+PostgreSQL and MySQL captures use visible catalog tables, views and routines;
+static edges are restricted to foreign keys and view references. Native routine
+body dependencies, custom types, and unobservable metadata are outside coverage.
+MySQL reads the selected database only, including its table size and optional
+Performance Schema lock-wait information. PostgreSQL uses relation sizes,
+planner row estimates and optional database-scoped activity/lock information.
+Blocking counts require the appropriate metadata privileges; invisibility may
+limit results to a partial sample, and errors are reported as unavailable.
+
 Approximate row counts come from catalog partitions and allocated bytes include
 indexes and LOB allocation. They are hints, not exact counts or capacity forecasts.
 Optional blocking sampling reads database-scoped requests, without SQL text,
@@ -37,4 +46,5 @@ Reports do not bypass release planning, preconditions or approval.
 
 Local graph, authorization, encryption, immutability and browser tests cover the
 workflow. Catalog coverage, size and DMV permissions still require qualification
-against the intended SQL Server.
+against the intended database engine. Native integration fixtures cover
+PostgreSQL and MySQL foreign-key/view references and size hints.

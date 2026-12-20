@@ -196,15 +196,16 @@ namespace SqlDeploy.Api.Controllers {
     // Advisory only - see MigrationLinter. Findings carry line numbers relative
     // to the Up or Down script, not the file.
     [HttpGet("lint")]
-    public IActionResult Lint([FromQuery] string[]? versions)
+    public IActionResult Lint([FromQuery] string[]? versions, [FromQuery] string engine = DatabaseEngines.SqlServer)
     {
+        if (!DatabaseEngines.IsSupported(engine)) return BadRequest(new { message = "Choose a supported database engine." });
         var wanted = versions is { Length: > 0 } ? versions.ToHashSet(StringComparer.Ordinal) : null;
         var items = _parser.Load(MigrationsPath)
             .Where(m => wanted is null || wanted.Contains(m.Version))
             .OrderBy(m => m.Version, StringComparer.Ordinal).ThenBy(m => m.FileName, StringComparer.Ordinal)
             .Select(m =>
             {
-                var findings = MigrationLinter.Analyze(m).ToArray();
+                var findings = MigrationLinter.Analyze(m, engine).ToArray();
                 return new MigrationLintView(m.Version, m.FileName, MigrationLinter.Worst(findings), findings);
             }).ToArray();
         return Ok(items);
@@ -217,7 +218,8 @@ namespace SqlDeploy.Api.Controllers {
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Content)) return BadRequest(new { message = "The migration is empty." });
         if (Encoding.UTF8.GetByteCount(request.Content) > 10 * 1024 * 1024) return BadRequest(new { message = "The migration is larger than 10 MB." });
-        return Ok(MigrationAdapter.Adapt(request.Content, request.FileName));
+        if (!DatabaseEngines.IsSupported(request.Engine)) return BadRequest(new { message = "Choose a supported database engine." });
+        return Ok(MigrationAdapter.Adapt(request.Content, request.FileName, request.Engine));
     }
 
     // Saves migration text (for example a Schema Compare draft) as a new file.

@@ -239,7 +239,7 @@ export default function TargetsPage(){
         </div>
         {error && <p className="error-message connection-editor-error" role="alert">{error}</p>}
         <div className="connection-editor-footer">
-          {engine === 'sqlserver' ? <label className="schema-toggle connection-background"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} disabled={busy}/>Allow this credential for background deployments and schedules</label> : <p className="hint">Interactive SQL only. Queries require Deploy permission and a ReadWrite profile.</p>}
+          <label className="schema-toggle connection-background"><input type="checkbox" checked={background} onChange={e=>setBackground(e.target.checked)} disabled={busy}/>Allow this credential for background deployments and schedules</label>
           <div className="connection-actions">
             <button className="btn nav-button" type="button" disabled={busy} onClick={resetForm}>{editingId ? 'Cancel edit' : 'Cancel'}</button>
             <button className="btn" type="submit" disabled={busy || loading || !(name.trim() || defaultName) || (!editingId && !conn.trim())}>{busy ? 'Please wait…' : editingId ? 'Save changes' : 'Add'}</button>

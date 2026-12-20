@@ -283,6 +283,13 @@ test('the menu stays inside a phone-sized viewport', async ({ page }) => {
   await actions.click()
   const menu = page.getByRole('menu', { name:'dbo.PurgeOrders actions' })
   await expect(menu).toBeVisible()
+  // Browser resize/scroll events queued before opening must not immediately
+  // dismiss the menu when the trigger and viewport have not moved.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('resize'))
+    document.dispatchEvent(new Event('scroll'))
+  })
+  await expect(menu).toBeVisible()
   const box = (await menu.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.y).toBeGreaterThanOrEqual(0)

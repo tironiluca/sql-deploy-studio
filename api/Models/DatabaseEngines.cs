@@ -8,6 +8,11 @@ public static class DatabaseEngines
 
     public static bool IsSupported(string engine) => engine is SqlServer or PostgreSql or MySql;
 
+    public static void RequireSupported(string engine, bool allowNative)
+    {
+        if (!IsSupported(engine) || !allowNative && engine != SqlServer) throw new UnsupportedEngineException();
+    }
+
     public static void RequireSqlServer(string engine)
     {
         if (engine != SqlServer) throw new UnsupportedEngineException();

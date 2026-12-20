@@ -2,21 +2,28 @@ using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SqlDeploy.Api.Persistence;
+using SqlDeploy.Api.Models;
 
 namespace SqlDeploy.Api.Services;
 
 public static class SandboxAccess
 {
     public static string Key(string server,string database)=>ReleaseService.Hash(server.ToUpperInvariant()+"\0"+database.ToUpperInvariant());
-    public static async Task<DatabaseIdentity> IdentityAsync(string connectionString,CancellationToken ct=default) {
+    public static async Task<DatabaseIdentity> IdentityAsync(string connectionString,CancellationToken ct=default,string engine=DatabaseEngines.SqlServer) {
+        if (engine != DatabaseEngines.SqlServer)
+        {
+            await using var native = TargetConnections.Create(engine, connectionString);
+            await native.OpenAsync(ct);
+            return await NativeMigrations.IdentityAsync(native, ct);
+        }
         await using var connection=new SqlConnection(connectionString);await connection.OpenAsync(ct);
         return await TargetMigrationJournal.IdentityAsync(connection,ct);
     }
-    public static async Task RequireAsync(AppDbContext db,string connectionString,Guid? permittedJob=null,CancellationToken ct=default) {
+    public static async Task RequireAsync(AppDbContext db,string connectionString,Guid? permittedJob=null,CancellationToken ct=default,string engine=DatabaseEngines.SqlServer) {
         var now=DateTime.UtcNow;
         var jobs=await db.CloneJobs.IgnoreQueryFilters().AsNoTracking().Where(j=>j.ActiveDestinationKey!=null && (j.Status!="Ready" || j.ExpiresAtUtc<=now)).Select(j=>new{j.Id,j.ActiveDestinationKey}).ToArrayAsync(ct);
         if(jobs.Length==0)return;
-        var identity=await IdentityAsync(connectionString,ct);var key=Key(identity.Server,identity.Database);
+        var identity=await IdentityAsync(connectionString,ct,engine);var key=Key(identity.Server,identity.Database);
         if(jobs.Any(j=>j.ActiveDestinationKey==key && j.Id!=permittedJob))throw new UnauthorizedAccessException("This database is quarantined or expired. Inspect its sandbox job and cleanup status.");
     }
     internal const string Marker="dbo.__sql_deploy_sandbox";

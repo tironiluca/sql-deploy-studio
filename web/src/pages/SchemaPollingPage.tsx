@@ -5,7 +5,8 @@ import SchemaPollingObjectTypesFields from '../components/SchemaPollingObjectTyp
 import SchemaPollingBulkEditor from '../components/SchemaPollingBulkEditor'
 import SchemaPollingQueue from '../components/SchemaPollingQueue'
 import SchemaPollingRunActions, { type RunControls } from '../components/SchemaPollingRunActions'
-import { schemaObjectTypes } from '../schemaObjectTypes'
+import { schemaObjectTypes, schemaTypesFor } from '../schemaObjectTypes'
+import { engineNames } from '../connections'
 import { DEFAULT_SQL_PREFERENCES, useSqlPreferences } from '../sql/preferences'
 import '../styles/git-sync.css'
 import { errorMessage } from '../errors'
@@ -33,6 +34,8 @@ export default function SchemaPollingPage() {
   const [listError, setListError] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const engine = targets.find(t => t.id === form.targetId)?.engine ?? 'sqlserver'
+  const scopedTypes = schemaTypesFor(engine).map(([type]) => type).filter(type => form.options.objectTypes.includes(type))
   const [editingId, setEditingId] = useState<string>()
   const [cloningTask, setCloningTask] = useState<api.SchemaPollingTask>()
   const [profiles, setProfiles] = useState<SqlProfile[]>([])
@@ -143,7 +146,7 @@ export default function SchemaPollingPage() {
     const request = ++targetRequest.current
     setTargetsLoading(true); setTargetsError('')
     try {
-      const result = await api.listSqlServerTargets()
+      const result = await api.listTargets()
       if (request === targetRequest.current) setTargets(result)
     } catch (exception) {
       if (request === targetRequest.current) setTargetsError(errorMessage(exception, 'Could not load connections.'))
@@ -236,7 +239,7 @@ export default function SchemaPollingPage() {
     if (!editingId && !canReuseSavedToken && !form.personalAccessToken.trim()) {
       setFormError('Enter a personal access token or choose a saved Git repository.'); return
     }
-    if (!form.options.objectTypes.length) { setFormError('Choose at least one schema object type.'); return }
+    if (!scopedTypes.length) { setFormError('Choose at least one schema object type.'); return }
     setSaving(true); setMessage(''); setActionError('')
     // Prevent an older list response from overwriting the saved task.
     listRequest.current++; setLoading(false)
@@ -246,7 +249,7 @@ export default function SchemaPollingPage() {
         setProfiles(current => current.map(profile => profile.id === selectedProfile.id ? { ...profile, allowBackgroundUse:true, revision:updated.revision } : profile))
       }
       if (repositoryNeedsGrant) await enableRepositoryBackground()
-      const req = { pollIntervalMinutes: form.pollIntervalMinutes, repositoryUrl: form.repositoryUrl.trim(), branch: form.branch.trim(), personalAccessToken: form.personalAccessToken.trim(), enabled: form.enabled, alias: form.alias.trim(), options: form.options, profileId:profileId || undefined }
+      const req = { pollIntervalMinutes: form.pollIntervalMinutes, repositoryUrl: form.repositoryUrl.trim(), branch: form.branch.trim(), personalAccessToken: form.personalAccessToken.trim(), enabled: form.enabled, alias: form.alias.trim(), options: { ...form.options, objectTypes: scopedTypes }, profileId:profileId || undefined }
       const task = editingId ? await api.updateSchemaPollingTask(editingId, req) : await api.createSchemaPollingTask({ ...req, targetId: form.targetId, credentialSourceTaskId: credentialSourceTaskId || undefined,repositoryCredentialId:repositoryCredentialId || undefined })
       setTasks(current => editingId ? current.map(t => t.id === task.id ? task : t) : [...current, task])
       setMessage(editingId ? 'Task updated.' : cloningTask ? 'Task cloned. Its first capture will record a new schema baseline.' : 'Task created. Its first capture will record a schema baseline.')
@@ -417,7 +420,7 @@ export default function SchemaPollingPage() {
           <select id="sync-connection" className="select" required value={form.targetId} disabled={!!editingId || targetsLoading} onChange={event => setForm(f => ({ ...f, targetId: event.target.value }))}>
             <option value="">{targetsLoading ? 'Loading connections…' : 'Choose a connection…'}</option>
             {editingId && !targets.some(t => t.id === form.targetId) && <option value={form.targetId}>{targetName(form.targetId)}</option>}
-            {targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}
+            {targets.map(target => <option key={target.id} value={target.id}>{target.name}{target.engine && target.engine !== 'sqlserver' && ' · ' + engineNames[target.engine]}</option>)}
           </select>
           {!targetsLoading && !targetsError && !targets.length && <p className="hint git-sync-full">Register a connection in Available Connections before creating a task.</p>}
           {form.targetId && <>
@@ -460,13 +463,13 @@ export default function SchemaPollingPage() {
         </div>
         <details className="git-sync-options">
           <summary>SQL export and comparison options</summary>
-          <p className="hint">Saved with this task for scheduled and manual captures. Ignoring COLLATE omits column collations from exported SQL. Other comparison rules suppress commits for ignored-only changes.</p>
+          <p className="hint">{engine === 'sqlserver' ? 'Saved with this task for scheduled and manual captures. Ignoring COLLATE omits column collations from exported SQL. Other comparison rules suppress commits for ignored-only changes.' : 'Native SQL exports compare exact definitions without SQL Server normalization.'}</p>
           <button type="button" className="btn nav-button" onClick={() => setForm(f => ({ ...f, options: { ...f.options, objectTypes: [...preferences.schemaCompare.includedObjectTypes], comparison: { ...preferences.schemaCompare.options } } }))}>Use Schema Compare settings</button>
           <section className="schema-options" aria-label="Git Sync SQL options">
-            <div><h3>Object scope</h3><SchemaPollingObjectTypesFields objectTypes={form.options.objectTypes} onChange={objectTypes => setForm(f => ({ ...f, options:{ ...f.options, objectTypes } }))} /><p className="hint">Excluded object types are removed from this task's Git folder on the next capture.</p></div>
-            <div><h3>Comparison rules</h3><SchemaCompareOptionsFields options={form.options.comparison} setOptions={update => setForm(f => ({ ...f, options: { ...f.options, comparison: update(f.options.comparison) } }))} />
+            <div><h3>Object scope</h3><SchemaPollingObjectTypesFields engine={engine} objectTypes={scopedTypes} onChange={objectTypes => setForm(f => ({ ...f, options:{ ...f.options, objectTypes } }))} /><p className="hint">Excluded object types are removed from this task's Git folder on the next capture.</p></div>
+            {engine === 'sqlserver' && <div><h3>Comparison rules</h3><SchemaCompareOptionsFields options={form.options.comparison} setOptions={update => setForm(f => ({ ...f, options: { ...f.options, comparison: update(f.options.comparison) } }))} />
               <label className="schema-toggle"><input type="checkbox" checked={form.options.ignoreDefaultConstraintNames} onChange={event => setForm(f => ({ ...f, options: { ...f.options, ignoreDefaultConstraintNames: event.target.checked } }))} /> Omit DEFAULT constraint names</label>
-            </div>
+            </div>}
           </section>
         </details>
         <label className="schema-toggle"><input type="checkbox" checked={form.enabled} onChange={event => setForm(f => ({ ...f, enabled: event.target.checked }))} /> Schedule automatic captures</label>

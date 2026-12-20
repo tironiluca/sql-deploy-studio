@@ -49,7 +49,7 @@ List all registered targets. Connection strings are always returned masked
 
 ### `POST /api/targets`
 
-The optional `engine` is `sqlserver` (default, including Azure SQL), `postgresql` or `mysql`. Target responses include this stable identifier. Updates retain the engine. Profiles use the target engine and background grants require SQL Server. Bulk import is SQL Server only and rejects name collisions with other engines.
+The optional `engine` is `sqlserver` (default, including Azure SQL), `postgresql` or `mysql`. Target responses include this stable identifier. Updates retain the engine. Profiles use the target engine. Background access requires an explicit grant on that profile. Bulk import accepts legacy string-valued SQL Server entries or an object containing `engine` and `connectionString`, and rejects name collisions with other engines.
 
 For PostgreSQL and MySQL the API accepts only the following ADO.NET options. Use one TCP host, an explicit username and a nonempty password. Connection timeouts are 1–120 seconds. TLS defaults to `VerifyFull`. Other supported TLS values are `Require` (encrypted without verification) and `Disable` (unencrypted), also spelled `Required` and `Disabled` for MySQL.
 
@@ -117,7 +117,7 @@ parallel, with the same permissions and execution rules as the single-target
 endpoint. SELECT results have no row cap. A failure on one connection does not
 discard results from the others.
 
-Mixed-engine runs are rejected before execution. Compare mode and parameter definitions or values require SQL Server. PostgreSQL and MySQL return one batch outcome per target. SQL Server supports multiple GO batches and additional diagnostic details.
+Mixed-engine runs are rejected before execution. Typed values and identifier parameters are supported for all three engines. Native Compare accepts a guarded single SELECT and returns at most 1,000 rows per result set. PostgreSQL and MySQL return one batch outcome per target. SQL Server supports multiple GO batches and additional diagnostic details.
 
 Both query endpoints include `batches` in each query result, with `batchNumber`, `startLine`,
 `endLine`, `succeeded`, `elapsedMilliseconds`, and optional `recordsAffected`,
@@ -187,11 +187,10 @@ single guarded SELECT. Comparison presets use the current user's
 ## Read-only database explorer
 
 The explorer is a deterministic, application-hosted interface over the
-registered SQL Server targets. It does not require, call, or ship an LLM.
+registered database targets. It does not require, call, or ship an LLM.
 Every endpoint has the normal API authentication policy and obtains the target
 connection string only from the encrypted target store.
-To explore a database dump, first restore/import that dump into an isolated SQL
-Server database and register that database as a target; the explorer never
+To explore a database dump, first restore/import that dump into an isolated database and register that database as a target; the explorer never
 executes dump files or opens a connection string supplied by a caller.
 
 ### `GET /api/explorer/targets/{targetId}/catalog`
@@ -783,17 +782,16 @@ Down block requires review. Recover any rows removed by Up separately. Save the 
 ## Migrations
 
 ### `GET /api/migrations/lint`
-Advisory static checks over the migration files, optionally limited with repeated
-`?versions=` parameters: `[{ "version", "file", "worst", "findings": [{ "severity", "code", "message", "line" }] }]`.
+Advisory static checks over the migration files. Pass the optional `engine` (defaults to `sqlserver`) and repeated `versions` query parameters: `[{ "version", "file", "worst", "findings": [{ "severity", "code", "message", "line" }] }]`.
 `severity` is `High` (data loss or effects beyond the database), `Warning` or `Info`; `worst`
 is the highest present or `null`. `line` is 1-based within the Up or Down script, not the
 file; findings from the Down script start with `(Down script)`. See
 [migrations.md](migrations.md#static-checks). The same findings are included, per script, in
-the approval preview. They never block a request.
+the approval preview. They never block a request. Native checks report transaction-policy violations, missing rollback and external mode; they do not parse native SQL or guarantee safety. Frozen release findings remain the SQL Server advisory artifact; approval checks native SQL for a native deployment.
 
 ### `POST /api/migrations/adapt`
 Rewrites script text that manages its own transactions (or switches database) so it
-passes the migration transaction policy: `{ "content": "...", "fileName": "0003_x.sql" }`
+passes the migration transaction policy: `{ "content": "...", "fileName": "0003_x.sql", "engine": "sqlserver" }`. PostgreSQL and MySQL perform a transaction-policy check without rewriting the text.
 (`fileName` is optional and only names the migration in messages). Nothing is saved.
 Returns `{ "sql", "mode", "deployable", "changed", "changes": [...], "warnings": [...] }`:
 an outer `BEGIN TRAN`/`COMMIT` pair is commented out and the script stays `Atomic`; other

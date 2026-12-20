@@ -94,8 +94,8 @@ export async function updateMigrationMetadata(scripts:{file:string, revision:str
 }
 export type MigrationAdaptation = { sql:string, mode:'Atomic'|'External', deployable:boolean, changed:boolean, changes:string[], warnings:string[] }
 // Rewrites script text so it passes the transaction policy; nothing is saved.
-export async function adaptMigration(content:string, fileName?:string): Promise<MigrationAdaptation> {
-  return apiFetch('/api/migrations/adapt', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({content, fileName})})
+export async function adaptMigration(content:string, fileName?:string, engine?:DatabaseEngine): Promise<MigrationAdaptation> {
+  return apiFetch('/api/migrations/adapt', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({content, fileName, engine:engine==='sqlserver'?undefined:engine})})
 }
 export async function listPersonalMigrations():Promise<MigrationFile[]> { return apiFetch('/api/migrations/personal') }
 export async function getPersonalMigration(file:string):Promise<MigrationScript> { return apiFetch(`/api/migrations/personal/${encodeURIComponent(file)}`) }
@@ -130,11 +130,19 @@ export async function runQueries(targetIds:string[], sql:string, recordHistory=f
   return results.sort((a, b) => targetIds.indexOf(a.targetId) - targetIds.indexOf(b.targetId))
 }
 
-export type DatabaseObject = { schema:string, name:string, type:'table'|'view'|'procedure'|'scalarFunction'|'tableFunction'|'userDefinedType'|'tableType'|'synonym', baseType?:string|null, isNullable?:boolean, baseObjectName?:string }
+export type DatabaseObject = { engine?:DatabaseEngine, schema:string, name:string, type:'table'|'view'|'procedure'|'scalarFunction'|'tableFunction'|'userDefinedType'|'tableType'|'synonym', baseType?:string|null, isNullable?:boolean, baseObjectName?:string }
 export type DatabaseScriptAction = 'create'|'alter'|'createOrAlter'|'drop'
 export type DatabaseColumn = { ordinal:number, name:string, type:string, isNullable:boolean, isIdentity?:boolean, isComputed?:boolean, isGeneratedAlways?:boolean }
-export type DatabaseParameter = { ordinal:number, name:string|null, type:string, isOutput:boolean }
+export type DatabaseParameter = { ordinal:number, name:string|null, type:string, isOutput:boolean, isInputOutput?:boolean }
+export type DatabaseRelationship = {
+  foreignKeyName:string, fromSchema:string, fromTable:string, fromColumn:string,
+  toSchema:string, toTable:string, toColumn:string, isDisabled:boolean
+}
+export function getDatabaseRelationships(targetId:string):Promise<DatabaseRelationship[]> {
+  return apiFetch(`/api/explorer/targets/${encodeURIComponent(targetId)}/relationships`)
+}
 export type DatabaseCatalog = {
+  engine?:DatabaseEngine
   tables:{schema:string, name:string, columnCount:number}[], views:{schema:string, name:string}[],
   routines:{schema:string, name:string, type:'procedure'|'scalarFunction'|'tableFunction'}[],
   userDefinedTypes?:{schema:string, name:string, type:'userDefinedType'|'tableType', baseType:string|null, isNullable:boolean}[],
@@ -227,6 +235,7 @@ export async function buildSchemaAdjustmentScript(source:SchemaEndpoint, destina
 }
 
 export type SchemaSnapshotSummary = {
+  engine?:DatabaseEngine,
   id:string, sourceTargetName:string, environment:string, description?:string, objectTypes:string[], objectCount:number, capturedBy:string, createdAt:string
 }
 export type SchemaSnapshotObjectSummary = { key:string, schema:string, name:string, type:string }
@@ -320,9 +329,12 @@ export async function resumeDeployment(id:string){
 // Advisory static checks over a migration script (never blocks a deployment).
 export type MigrationFinding = { severity:'High'|'Warning'|'Info', code:string, message:string, line?:number }
 export type MigrationLint = { version:string, file:string, worst?:'High'|'Warning'|'Info'|null, findings:MigrationFinding[] }
-export async function lintMigrations(versions?:string[]): Promise<MigrationLint[]> {
-  const query = versions?.length ? '?' + versions.map(v => 'versions=' + encodeURIComponent(v)).join('&') : ''
-  return apiFetch('/api/migrations/lint' + query)
+export async function lintMigrations(versions?:string[], engine?:DatabaseEngine): Promise<MigrationLint[]> {
+  const query = new URLSearchParams()
+  versions?.forEach(version => query.append('versions', version))
+  if (engine && engine !== 'sqlserver') query.set('engine', engine)
+  const suffix = query.toString()
+  return apiFetch('/api/migrations/lint' + (suffix ? '?' + suffix : ''))
 }
 // Saves migration text as a new file. Refuses to overwrite a file or reuse a version (409).
 export async function saveMigration(fileName:string, content:string, overwrite = false, metadata?:MigrationMetadata): Promise<{file:string, version:string}> {

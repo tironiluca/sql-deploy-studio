@@ -55,7 +55,7 @@ test('drafts an Up/Down migration from the selected changes, saves it and opens 
   await editor.getByRole('button', { name: 'Open in Deploy' }).click()
   await expect(page.getByRole('heading', { name: 'Choose migrations' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: new RegExp(draft.fileName) })).toBeChecked()
-  await expect(page.getByText(/Consider testing it with "Test in a transaction"/)).toBeVisible()
+  await expect(page.getByText(/Consider a compile check or transaction simulation \(where supported\)/)).toBeVisible()
 })
 
 test('a name collision is reported and the draft stays editable', async ({ page }) => {

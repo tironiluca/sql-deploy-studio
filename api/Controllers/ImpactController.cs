@@ -20,10 +20,10 @@ public sealed class ImpactController(AppDbContext db, CryptoService crypto, Impa
         var target = await db.Targets.SingleOrDefaultAsync(t => t.Id == request.TargetId, ct);
         if (target is null) return NotFound();
         await db.RequireEnvironmentAsync(target, WorkspacePermission.Query, ct);
-        var connection = await db.ConnectionAsync(target, crypto, profileId: request.ProfileId, ct: ct);
+        var connection = await db.EngineConnectionAsync(target, crypto, profileId: request.ProfileId, ct: ct);
         ImpactCaptureResult result;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(90));
-        try { result = await capture.ReadAsync(connection, request.IncludeBlocking, timeout.Token); }
+        try { result = await capture.ReadAsync(connection, request.IncludeBlocking, timeout.Token, target.Engine); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return StatusCode(504, new { message = "Impact capture exceeded its time limit." }); }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { return UnprocessableEntity(new { message = "Impact metadata is unavailable. Check credential and database metadata permissions." }); }
@@ -39,7 +39,7 @@ public sealed class ImpactController(AppDbContext db, CryptoService crypto, Impa
             if (!await EnvironmentVisibility.EnvironmentAsync(db, originalEnvironment, WorkspacePermission.Query, ct)) continue;
             durations.Add(new(step.DeploymentId, step.AttemptId, step.Version, step.Direction, step.State, step.StartedAtUtc, step.FinishedAtUtc, step.FinishedAtUtc.HasValue ? Math.Max(0, (step.FinishedAtUtc.Value - step.StartedAtUtc).TotalMilliseconds) : null));
         }
-        var document = new ImpactDocument(ImpactGraphs.Build(result.Catalog, request.RootKeys, request.Depth, request.Direction), result.Catalog.SizeStatus, result.Catalog.BlockingStatus, result.Catalog.Blocking, durations.ToArray(), steps.Length > 100, ImpactGraphs.Coverage);
+        var document = new ImpactDocument(ImpactGraphs.Build(result.Catalog, request.RootKeys, request.Depth, request.Direction), result.Catalog.SizeStatus, result.Catalog.BlockingStatus, result.Catalog.Blocking, durations.ToArray(), steps.Length > 100, ImpactGraphs.Coverage + (target.Engine == DatabaseEngines.SqlServer ? "" : " Native edges cover visible foreign keys and view references. Routine bodies and custom types are outside dependency tracing."));
         var content = JsonSerializer.Serialize(document);
         var report = new ImpactReport { ActorUserId = db.ActorUserId!.Value, TargetId = target.Id, TargetRevision = target.Revision, Environment = target.Environment, DatabaseKey = SandboxAccess.Key(result.Identity.Server, result.Identity.Database), EncryptedContent = crypto.Encrypt(content), Sha256 = ReleaseService.Hash(content) };
         db.ImpactReports.Add(report); await db.SaveChangesAsync(ct);

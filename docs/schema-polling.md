@@ -1,6 +1,6 @@
 # Scheduled schema polling
 
-SQL Deploy can capture registered SQL Server targets on a recurring schedule
+SQL Deploy can capture registered SQL Server, PostgreSQL, or MySQL targets on a recurring schedule
 and publish deterministic per-object files under
 `schemas/<connection-name>/<object-type>/<schema>.<object-name>.sql` in a
 Git repository. It never applies SQL to the target database. Initial capture

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { engineNames } from '../../connections'
 import * as api from '../../api'
 import OperationLoader from '../../components/OperationLoader'
 import { errorMessage } from '../../errors'
@@ -28,11 +29,11 @@ export default function FleetDrift() {
 
   return <section aria-labelledby="fleet-drift-heading">
     <h3 id="fleet-drift-heading">Schema drift from a baseline</h3>
-    <p className="hint">Pick a stored snapshot as the standard, then see which connections have objects missing, extra, or defined differently. Capture a baseline first on the Schema Snapshots page. Nothing is changed on any connection. The comparison uses default rules plus the constraint names you have chosen to ignore in Schema Compare.</p>
+    <p className="hint">Pick a stored snapshot as the standard, then see which connections have objects missing, extra, or defined differently. Capture a baseline first on the Schema Snapshots page. Nothing is changed on any connection. PostgreSQL and MySQL compare exact definitions. SQL Server uses the default rules and your ignored constraint names.</p>
     <div className="fleet-toolbar">
       <label>Baseline snapshot <select className="select" value={snapshotId} onChange={event => { setSnapshotId(event.target.value); setReport(undefined) }}>
         <option value="">Choose a snapshot…</option>
-        {snapshots.map(s => <option key={s.id} value={s.id}>{s.sourceTargetName} · {s.environment}{s.description ? ` — ${s.description}` : ''} ({new Date(s.createdAt).toLocaleDateString()})</option>)}
+        {snapshots.map(s => <option key={s.id} value={s.id}>{s.sourceTargetName}{s.engine && s.engine !== 'sqlserver' && ' · ' + engineNames[s.engine]} · {s.environment}{s.description ? ` — ${s.description}` : ''} ({new Date(s.createdAt).toLocaleDateString()})</option>)}
       </select></label>
       <label>Only connections tagged <input className="input" placeholder="e.g. PROD, EU (blank = all)" value={tags} onChange={event => setTags(event.target.value)} /></label>
       <button className="btn" onClick={() => void run()} disabled={loading || !snapshotId}>{loading ? 'Comparing…' : 'Run drift report'}</button>

@@ -1,12 +1,12 @@
 import {useEffect,useState} from 'react'
-import {apiFetch,listSqlServerTargets,type Target} from '../api'
+import {apiFetch,listTargets,type Target} from '../api'
 import {useWorkspace,useWorkspacePermission} from '../workspace'
 
 type Identity={id:string,name:string,serviceUserId:string,permissions:string,targetIds:string[],expiresAtUtc:string,disabled:boolean,revision:string}
 export default function AutomationSettings() {
   const {session}=useWorkspace();const manage=useWorkspacePermission('ManageMembers')&&session.workspaceId.startsWith('project:')
   const [identities,setIdentities]=useState<Identity[]>([]),[targets,setTargets]=useState<Target[]>([]),[selected,setSelected]=useState<string[]>([]),[name,setName]=useState(''),[deploy,setDeploy]=useState(false),[days,setDays]=useState(30),[token,setToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  async function load(){const [identities,targets]=await Promise.all([apiFetch('/api/automation/identities'),listSqlServerTargets()]);setIdentities(Array.isArray(identities)?identities:[]);setTargets(targets)}
+  async function load(){const [identities,targets]=await Promise.all([apiFetch('/api/automation/identities'),listTargets()]);setIdentities(Array.isArray(identities)?identities:[]);setTargets(targets)}
   useEffect(()=>{if(manage)load().catch(e=>setError(e.message))},[manage])
   async function act(action:'create'|'state'|'rotate',identity?:Identity){setBusy(true);setError('');setToken('');try {
     const expiresAtUtc=new Date(Date.now()+days*86400000).toISOString()

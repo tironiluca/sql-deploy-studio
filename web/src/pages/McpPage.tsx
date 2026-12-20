@@ -5,7 +5,7 @@ const tools = [
   ['database.list_catalog', 'Lists user tables, views, procedures, and functions for one target.'],
   ['database.list_relationships', 'Lists explicit foreign-key relationships.'],
   ['database.describe_object', 'Shows an object definition, columns, and routine parameters.'],
-  ['database.query_readonly', 'Runs one guarded read-only SELECT or WITH query.'],
+  ['database.query_readonly', 'Runs a guarded SELECT. SQL Server also accepts a WITH query.'],
 ]
 
 export default function McpPage() {
@@ -33,7 +33,7 @@ export default function McpPage() {
           <code>{endpoint}</code>
           <button className="btn nav-button" type="button" onClick={copyEndpoint}>{copied ? 'Copied' : 'Copy URL'}</button>
         </div>
-        <p className="hint">Use this URL as a streamable HTTP / JSON-RPC MCP server in your client configuration. It uses the same Windows authentication and access group as SQL Deploy.</p>
+        <p className="hint">Use this URL as a streamable HTTP / JSON-RPC MCP server in your client configuration. The client must authenticate to SQL Deploy and have access to the selected workspace.</p>
       </section>
 
       <section className="mcp-section">
@@ -52,9 +52,9 @@ export default function McpPage() {
           <li>Connect to the endpoint and call <code>initialize</code>.</li>
           <li>Call <code>database.list_targets</code> and select a target ID.</li>
           <li>Inspect the catalog or relationships before requesting an object definition or data.</li>
-          <li>Use <code>database.query_readonly</code> only for one <code>SELECT</code> or <code>WITH</code> statement.</li>
+          <li>Use <code>database.query_readonly</code> for a single read-only <code>SELECT</code>. For PostgreSQL and MySQL, use simple queries without comments, custom functions or locking clauses.</li>
         </ol>
-        <p className="hint">For a database dump, restore it into an isolated SQL Server database and register that database under Available Connections first.</p>
+        <p className="hint">For a database dump, restore it into an isolated database on the original engine and register that database under Available Connections first.</p>
       </section>
     </div>
   )

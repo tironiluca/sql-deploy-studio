@@ -24,15 +24,17 @@ public sealed class CloneJobWorker(IDbContextFactory<AppDbContext> factory,Crypt
             try{await Task.Delay(TimeSpan.FromSeconds(2),stoppingToken);}catch(OperationCanceledException){break;}
         }
     }
-    private async Task<(string Source,string Destination)> ConnectionsAsync(CloneJob job,bool cleanup,CancellationToken ct) {
+    private async Task<(string Source,string Destination,string Engine)> ConnectionsAsync(CloneJob job,bool cleanup,CancellationToken ct) {
         await using var db=await factory.CreateDbContextAsync(ct);await ExecutionAccess.ApplyAsync(db,job.WorkspaceId,cleanup?job.CleanupActorUserId ?? job.ActorUserId:job.ActorUserId,WorkspacePermission.Query|WorkspacePermission.Deploy|WorkspacePermission.ManageConnections);
         var bindings=cleanup?job.CleanupBindingJson ?? job.ProfileBindingsJson:job.ProfileBindingsJson;
-        var destination=(await ExecutionAccess.TargetsAsync(db,[job.DestinationTargetId],bindings,true,crypto,job.Id)).Single();await db.RequireEnvironmentAsync(destination,WorkspacePermission.ManageConnections,ct);
-        var destinationConnection=crypto.Decrypt(destination.EncryptedConnectionString);var identity=await SandboxAccess.IdentityAsync(destinationConnection,ct);
+        var destination=(await ExecutionAccess.TargetsAsync(db,[job.DestinationTargetId],bindings,true,crypto,job.Id,allowNative:true)).Single();await db.RequireEnvironmentAsync(destination,WorkspacePermission.ManageConnections,ct);
+        var destinationConnection=crypto.Decrypt(destination.EncryptedConnectionString);var identity=await SandboxAccess.IdentityAsync(destinationConnection,ct,destination.Engine);
         if(SandboxAccess.Key(identity.Server,identity.Database)!=job.ActiveDestinationKey)throw new UnauthorizedAccessException("Sandbox database identity changed.");
-        if(cleanup)return("",destinationConnection);
+        if(cleanup)return("",destinationConnection,destination.Engine);
         if(job.ExpiresAtUtc<=DateTime.UtcNow)throw new OperationCanceledException("Sandbox expired before clone completion.");
-        var source=(await ExecutionAccess.TargetsAsync(db,[job.SourceTargetId],bindings,false,crypto)).Single();return(crypto.Decrypt(source.EncryptedConnectionString),destinationConnection);
+        var source=(await ExecutionAccess.TargetsAsync(db,[job.SourceTargetId],bindings,false,crypto,allowNative:true)).Single();
+        if (source.Engine != destination.Engine) throw new InvalidOperationException("The selected database engines differ.");
+        return(crypto.Decrypt(source.EncryptedConnectionString),destinationConnection,destination.Engine);
     }
     internal async Task ExecuteJobAsync(CloneJob job,CancellationToken stoppingToken) {
         var cleanup=job.Status=="Cleaning";
@@ -40,13 +42,20 @@ public sealed class CloneJobWorker(IDbContextFactory<AppDbContext> factory,Crypt
         using var heartbeatCancellation=new CancellationTokenSource();var heartbeat=HeartbeatAsync(job,cleanup,cancellation,heartbeatCancellation.Token);
         try{
             var connections=await ConnectionsAsync(job,cleanup,cancellation.Token);
-            if(cleanup){await CleanupAsync(job,connections.Destination,cancellation.Token);await FinishAsync(job,"Cleaned","Disposable database removed",true);}
+            if(cleanup){
+                if(connections.Engine == DatabaseEngines.SqlServer) await CleanupAsync(job,connections.Destination,cancellation.Token);
+                else await NativeClone.CleanupAsync(connections.Engine, connections.Destination, job, cancellation.Token);
+                await FinishAsync(job,"Cleaned",connections.Engine == DatabaseEngines.SqlServer ? "Disposable database removed" : "Cloned tables removed",true);
+            }
             else {
                 var json=crypto.Decrypt(job.EncryptedRequest);if(ReleaseService.Hash(json)!=job.RequestSha256)throw new InvalidOperationException("Clone request hash changed.");var spec=JsonSerializer.Deserialize<CloneJobSpec>(json) ?? throw new InvalidOperationException("Invalid clone request.");CloneCopyRules.Validate(spec.Request);
-                var result=await clone.CloneAsync(connections.Source,connections.Destination,spec.Request.DataTables.Select(t=>(t.Schema,t.Name)).ToArray(),cancellation.Token,new(job.Id,spec,async(phase,tables,rows)=>{
+                var options=new CloneCopyOptions(job.Id,spec,async(phase,tables,rows)=>{
                     await ConnectionsAsync(job,false,cancellation.Token);await using var progress=await factory.CreateDbContextAsync(cancellation.Token);
                     if(await progress.CloneJobs.Where(j=>j.Id==job.Id && j.ClaimNonce==job.ClaimNonce && j.Status=="Running" && j.CancellationRequestedAtUtc==null).ExecuteUpdateAsync(s=>s.SetProperty(j=>j.Phase,phase).SetProperty(j=>j.TablesCopied,tables).SetProperty(j=>j.RowsCopied,rows),cancellation.Token)!=1)throw new OperationCanceledException("Sandbox claim or cancellation changed.");
-                }));
+                });
+                var result = connections.Engine == DatabaseEngines.SqlServer
+                    ? await clone.CloneAsync(connections.Source,connections.Destination,spec.Request.DataTables.Select(t=>(t.Schema,t.Name)).ToArray(),cancellation.Token,options)
+                    : await NativeClone.CopyAsync(connections.Engine,connections.Source,connections.Destination,job.ActiveDestinationKey!,options,cancellation.Token);
                 await ConnectionsAsync(job,false,cancellation.Token);cancellation.Token.ThrowIfCancellationRequested();
                 await FinishAsync(job,"Ready","Masking and constraints passed",false,result.TableCount,result.RowCount);
             }

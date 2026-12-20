@@ -1,3 +1,4 @@
+import { engineNames, selectedEngine } from '../connections'
 import ValidationEvidence from '../components/ValidationEvidence'
 import ReleaseArtifact from '../components/ReleaseArtifact'
 import DeploymentPlanView from '../components/DeploymentPlanView'
@@ -74,7 +75,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     if (!isActive) return
     let active = true
     setTargetsLoading(true); setTargetsError('')
-    api.listSqlServerTargets().then(list => {
+    api.listTargets().then(list => {
       if (!active) return
       setTargets(list)
       setSelected(ids => ids.filter(id => list.some(t => t.id === id)))
@@ -100,7 +101,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     setMigrationsReady(false)
     setMigrationsReload(value => value + 1)
     setStep('migrations'); setVisitedSteps(current => [...new Set<Step>([...current, 'migrations'])])
-    setPreselectNotice(`Selected ${preselect.versions.join(', ')} for this deployment. Consider testing it with "Test in a transaction" before requesting approval.`)
+    setPreselectNotice(`Selected ${preselect.versions.join(', ')} for this deployment. Consider a compile check or transaction simulation (where supported) before requesting approval.`)
   }, [preselect?.nonce])
 
   // Read persisted logs, including output produced before the create response.
@@ -135,6 +136,9 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
   const needle = filter.trim().toLowerCase()
   const filtered = targets.filter(t => !needle || [t.name, ...(t.tags || [])].some(value => value.toLowerCase().includes(needle)))
   const selectedTargets = targets.filter(t => selected.includes(t.id))
+  const engine = selectedEngine(selectedTargets)
+  const engineIssue = engine === 'mixed' ? 'Choose connections for a single database engine.'
+    : engine === 'mysql' && mode === 'DryRunTransaction' ? 'Use a compile check or a scratch database for MySQL. Some statements commit implicitly.' : ''
   const hiddenSelected = selectedTargets.filter(t => !filtered.includes(t)).length
   const needsMigrations = mode !== 'Rollback'
   const usingRelease = needsMigrations && source === 'release'
@@ -142,7 +146,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
   const needsApproval = mode === 'Apply' || mode === 'Rollback'
   const modeInfo = modes.find(item => item.value === mode)!
   const migrationsValid = needsMigrations ? (usingRelease ? !!pinnedRelease?.ready : migrationsReady) && versions.length > 0 : !!toVersion.trim()
-  const draftChecks = useMigrationChecks(needsMigrations && !usingRelease && migrationsReady ? draftVersions : [], migrationsReload)
+  const draftChecks = useMigrationChecks(needsMigrations && !usingRelease && migrationsReady ? draftVersions : [], migrationsReload, engine === 'postgresql' || engine === 'mysql' ? engine : 'sqlserver')
   const checkItems = usingRelease ? pinnedRelease?.checks ?? [] : draftChecks.items
   const checksLoading = needsMigrations && !usingRelease && draftChecks.loading
   const checksKey = usingRelease ? 'release:' + pinnedRelease?.releaseId : draftChecks.key
@@ -154,7 +158,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     { id: 'migrations' as const, label: needsMigrations ? 'Migrations' : 'Rollback version', summary: usingRelease ? 'Immutable release' : needsMigrations ? versions.length + ' selected' : toVersion.trim() || 'Choose a version', valid: usingRelease || migrationsValid, panel: 'deploy-migration-step' },
     ...(usingRelease ? [{ id: 'release' as const, label: 'Release', summary: pinnedRelease?.name || 'Choose a release', valid: migrationsValid, panel: 'deploy-release-step' }] : []),
     ...(hasWarnings ? [{ id: 'checks' as const, label: 'Checks', summary: findings.filter(finding => finding.severity !== 'Info').length + ' to review', valid: checksComplete, panel: 'deploy-checks-step' }] : []),
-    { id: 'connections' as const, label: 'Connections', summary: selectedTargets.length + ' selected', valid: !!selectedTargets.length && !targetsLoading && !targetsError, panel: 'deploy-connection-step' },
+    { id: 'connections' as const, label: 'Connections', summary: selectedTargets.length + ' selected', valid: !!selectedTargets.length && !engineIssue && !targetsLoading && !targetsError, panel: 'deploy-connection-step' },
   ]
   const stepIndex = steps.findIndex(item => item.id === step)
   const nextStep = steps[stepIndex + 1]
@@ -186,6 +190,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
     if (step === 'checks' && !hasWarnings && !checksLoading) setStep(usingRelease ? 'release' : 'migrations')
   }, [step, hasWarnings, checksLoading, usingRelease])
   const missing = [
+    ...(engineIssue ? [engineIssue] : []),
     ...(!selectedTargets.length ? ['Select at least one connection.'] : []),
     ...(needsMigrations && !versions.length ? ['Select at least one migration.'] : []),
     ...(!needsMigrations && !toVersion.trim() ? ['Enter the version to roll back to.'] : []),
@@ -295,13 +300,16 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
 
           {hasWarnings && <section id="deploy-checks-step" className="deploy-section" hidden={step !== 'checks'} aria-labelledby="deploy-checks-heading">
             <h3 id="deploy-checks-heading" ref={step === 'checks' ? stepHeadingRef : undefined} tabIndex={-1}>Review migration checks</h3>
-            <p className="hint">Review these findings before choosing connections. They are advisory and you can continue.</p>
+            <p className="hint">Review these findings. They are advisory and you can continue. {usingRelease ? 'Frozen release findings use SQL Server checks; native transaction checks are added when planning or previewing a native deployment.' : engine === 'postgresql' || engine === 'mysql' ? 'Native checks cover transaction policy only; review database-specific behavior before deploying.' : 'SQL Server checks are shown until you select a native connection.'}</p>
             <FindingsSummary findings={findings} />
             <MigrationChecks items={checkItems} />
           </section>}
 
           <section id="deploy-connection-step" className="deploy-section" hidden={step !== 'connections'} aria-labelledby="deploy-targets-heading">
             <h3 id="deploy-targets-heading" ref={step === 'connections' ? stepHeadingRef : undefined} tabIndex={-1}>Choose connections</h3>
+            {engine === 'postgresql' && <p className="hint">Use PostgreSQL SQL without GO separators. Compile checks prepare statements on the current schema. Transaction simulation rolls back table changes but may advance sequences.</p>}
+            {engine === 'mysql' && <p className="hint">Use InnoDB and MySQL SQL without GO or DELIMITER. For DDL, add <code>-- +migrate Transaction External</code> above the Up section. Review the recovery plan before applying.</p>}
+            {usingRelease && (engine === 'postgresql' || engine === 'mysql') && <p className="hint">The release contains frozen SQL Server advisory findings. Native transaction checks run when the selected deployment is planned or previewed.</p>}
             <label className="deploy-field" htmlFor="deploy-target-filter">Search connections</label>
             <input id="deploy-target-filter" className="input" placeholder="Search by name or tag…" value={filter} onChange={event => setFilter(event.target.value)} />
             <SelectionActions total={targets.length} filtered={filtered.length} selected={selectedTargets.length} isFiltered={!!needle} disabled={targetsLoading || !!targetsError}
@@ -315,7 +323,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
                 <label key={target.id} className={'deploy-connection ' + (selected.includes(target.id) ? 'is-selected' : '')}>
                   <input type="checkbox" checked={selected.includes(target.id)} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids, target.id])] : ids.filter(id => id !== target.id))} />
                   <span className="deploy-connection-name"><ConnectionLabel name={target.name} context={target.connectionContext}/></span>
-                  <span className="deploy-tags">{(target.tags || []).map(tag => <span key={tag} className="badge">{tag}</span>)}</span>
+                  <span className="deploy-tags">{target.engine && target.engine !== 'sqlserver' && <span className="badge">{engineNames[target.engine]}</span>}{(target.tags || []).map(tag => <span key={tag} className="badge">{tag}</span>)}</span>
                 </label>
               )}</ConnectionGroups>}
             </div>
@@ -350,7 +358,7 @@ export default function DeployPage({ isActive = true, onOpenApprovals, onOpenHis
             {privateApproval
               ? <PrivateWorkspaceNotice id="deploy-private-workspace" workspaceName={workspaceName} operation={modeInfo.label} projects={deployProjects}
                   onSwitchWorkspace={selectWorkspace} onOpenConnections={onOpenConnections}
-                  onUseDryRun={() => { setMode('DryRunTransaction'); setSubmitError('') }} />
+                  onUseDryRun={() => { setMode(engine === 'mysql' ? 'DryRunCompile' : 'DryRunTransaction'); setSubmitError('') }} />
               : <p className={'deploy-notice ' + (needsApproval ? 'requires-approval' : '')}>{needsApproval ? 'This request waits for approval before changing any database.' : 'This dry run starts immediately and does not save migration changes.'}</p>}
             {step === 'connections' && !!missing.length && <ul className="hint deploy-checklist" id="deploy-requirements">{missing.map(message => <li key={message}>{message}</li>)}</ul>}
             {step !== 'connections' && !privateApproval && <p className="hint">Complete the setup steps to submit your request.</p>}

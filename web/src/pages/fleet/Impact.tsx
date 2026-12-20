@@ -5,17 +5,19 @@ type Report={id:string,targetId:string,createdAtUtc:string,sha256:string,documen
 
 export default function Impact(){
   const [targets,setTargets]=useState<api.Target[]>([]),[target,setTarget]=useState(''),[roots,setRoots]=useState(''),[depth,setDepth]=useState(2),[direction,setDirection]=useState('Both'),[blocking,setBlocking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[report,setReport]=useState<Report>(),[history,setHistory]=useState<{id:string,createdAtUtc:string}[]>([])
-  useEffect(()=>{api.listSqlServerTargets().then(setTargets).catch(e=>setError(e.message))},[])
+  useEffect(()=>{api.listTargets().then(setTargets).catch(e=>setError(e.message))},[])
   async function loadHistory(id:string){const result=await api.apiFetch(`/api/impact?targetId=${encodeURIComponent(id)}`);setHistory(result.items ?? [])}
   async function choose(id:string){setTarget(id);setReport(undefined);setHistory([]);setError('');if(id)try{await loadHistory(id)}catch(e){setError((e as Error).message)}}
   async function capture(){setBusy(true);setError('');try{setReport(await api.apiFetch('/api/impact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetId:target,rootKeys:roots.split('\n').map(s=>s.trim()).filter(Boolean),depth,direction,includeBlocking:blocking})}));await loadHistory(target)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   async function open(id:string){if(!id)return;setBusy(true);setError('');try{setReport(await api.apiFetch(`/api/impact/${id}`))}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+  const selected=targets.find(t=>t.id===target)
+  const schema=selected?.engine==='postgresql'?'public':selected?.engine==='mysql'?selected.connectionContext?.database || 'database':'dbo'
   return <section aria-label="Dependencies and impact"><h3>Dependencies and impact</h3><p className="hint">Capture catalog references around named objects using the selected connection profile. Reports are private to your account and workspace. Static references have incomplete coverage; these observations do not authorize a deployment.</p>
     <label>Impact connection<select className="select" value={target} onChange={e=>choose(e.target.value)} disabled={busy}><option value="">Choose…</option>{targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-    <label>Root object keys (one Type|Schema|Name per line)<textarea className="input" rows={3} value={roots} placeholder={'Table|dbo|Orders\nView|dbo|OrderSummary'} onChange={e=>setRoots(e.target.value)}/></label>
+    <label>Root object keys (one Type|Schema|Name per line)<textarea className="input" rows={3} value={roots} placeholder={`Table|${schema}|Orders\nView|${schema}|OrderSummary`} onChange={e=>setRoots(e.target.value)}/></label>
     <label>Reference direction<select className="select" value={direction} onChange={e=>setDirection(e.target.value)}><option value="Both">Both directions</option><option value="UsedBy">Used by (potentially affected)</option><option value="DependsOn">Depends on</option></select></label>
     <label>Reference depth<select className="select" value={depth} onChange={e=>setDepth(Number(e.target.value))}>{[0,1,2,3].map(d=><option key={d}>{d}</option>)}</select></label>
-    <label><input type="checkbox" checked={blocking} onChange={e=>setBlocking(e.target.checked)}/>Include current database blocking sample (requires DMV permissions)</label>
+    <label><input type="checkbox" checked={blocking} onChange={e=>setBlocking(e.target.checked)}/>Include current database blocking sample (requires database monitoring permissions)</label>
     <button className="btn" disabled={busy||!target||!roots.trim()} onClick={capture}>{busy?'Loading impact…':'Capture impact report'}</button>
     <label>Saved private impact report<select className="select" disabled={busy} value={report?.id ?? ''} onChange={e=>open(e.target.value)}><option value="">Choose…</option>{history.map(r=><option key={r.id} value={r.id}>{new Date(r.createdAtUtc).toLocaleString()} · {r.id}</option>)}</select></label>
     {error&&<p role="alert">{error}</p>}{report&&<><p role="status" style={{overflowWrap:'anywhere'}}>Captured {new Date(report.createdAtUtc).toLocaleString()} · SHA-256 {report.sha256}</p><p className="hint">{report.document.coverage}</p>

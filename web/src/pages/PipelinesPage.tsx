@@ -4,6 +4,7 @@ import MigrationPicker from '../components/MigrationPicker'
 import ProgressiveRolloutForm from '../components/ProgressiveRolloutForm'
 import RolloutTemplates from '../components/RolloutTemplates'
 import { useWorkspacePermission } from '../workspace'
+import { engineNames, selectedEngine } from '../connections'
 
 function statusColor(status: string) {
   switch (status) {
@@ -35,7 +36,7 @@ export default function PipelinesPage(){
   const [versions,setVersions] = useState<string[]>([])
   const [stages,setStages] = useState<StageDraft[]>([{name:'Dev', targetIds:[]}, {name:'Prod', targetIds:[]}])
 
-  useEffect(()=>{ api.listSqlServerTargets().then(setTargets).catch(e=>setError(e.message)) },[])
+  useEffect(()=>{ api.listTargets().then(setTargets).catch(e=>setError(e.message)) },[])
   async function load(){ setItems(await api.listPipelines()) }
   useEffect(()=>{ load().catch(e=>setError(e.message)); const id = setInterval(()=>load().catch(()=>{}), 4000); return ()=>clearInterval(id) },[])
 
@@ -65,7 +66,10 @@ export default function PipelinesPage(){
   // Rollback walks the whole migration set down to toVersion; every other mode
   // runs only the scripts picked here, never the whole folder of old uploads.
   const needsMigrations = mode !== 'Rollback'
-  const canSubmit = stages.length > 0 && stages.every(s => s.name.trim() && s.targetIds.length > 0) && (!needsMigrations || versions.length > 0)
+  const engine = selectedEngine(targets.filter(t => stages.some(stage => stage.targetIds.includes(t.id))))
+  const engineIssue = engine === 'mixed' ? 'Choose connections for a single database engine across all stages.'
+    : engine === 'mysql' && mode === 'DryRunTransaction' ? 'MySQL cannot use transaction simulation. Choose a compile check or a disposable database.' : ''
+  const canSubmit = !engineIssue && stages.length > 0 && stages.every(s => s.name.trim() && s.targetIds.length > 0) && (!needsMigrations || versions.length > 0)
 
   return (
     <div className="card pipelines-page">
@@ -82,10 +86,11 @@ export default function PipelinesPage(){
         <select className="select" value={mode} onChange={e=>setMode(e.target.value as any)}>
           <option>Apply</option>
           <option>DryRunCompile</option>
-          <option>DryRunTransaction</option>
+          <option disabled={engine === 'mysql'}>DryRunTransaction</option>
           <option>Rollback</option>
         </select>
       </div>
+      {engineIssue && <p role="alert">{engineIssue}</p>}
       {mode==='Rollback' && <input className="input" placeholder='toVersion' value={toVersion} onChange={e=>setToVersion(e.target.value)} style={{marginBottom:8}} />}
       {needsMigrations && <div style={{marginBottom:8}}><MigrationPicker selected={versions} onChange={setVersions} /></div>}
 
@@ -100,7 +105,7 @@ export default function PipelinesPage(){
             {targets.map(t => (
               <label key={t.id} style={{display:'block', padding:'4px 8px'}}>
                 <input type='checkbox' checked={stage.targetIds.includes(t.id)} onChange={e=>toggleStageTarget(i, t.id, e.target.checked)} />
-                <span style={{marginLeft:8}}>{t.name} {(t.tags||[]).length? `(${t.tags.join(',')})`: ''}</span>
+                <span style={{marginLeft:8}}>{t.name} {t.engine && t.engine !== 'sqlserver' && <span className="badge">{engineNames[t.engine]}</span>} {(t.tags||[]).length? `(${t.tags.join(',')})`: ''}</span>
               </label>
             ))}
           </div>

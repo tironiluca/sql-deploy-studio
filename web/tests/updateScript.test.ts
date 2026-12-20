@@ -90,3 +90,25 @@ test('keys are required', () => {
   assert.equal(built.script, '')
   assert.match(built.error!, /Choose key columns/)
 })
+
+test('native comparison scripts use baseline dialect for identity inserts, changes and transactions', () => {
+  for (const engine of ['postgresql', 'mysql'] as const) {
+    const { script } = build([[1, 'old', true], [2, 'gone', true]], [[1, 'new', false], [3, 'new', true]], { object:{ ...labels.object, engine } })
+    assert.match(script, /START TRANSACTION;[\s\S]*COMMIT;\n$/)
+    assert.doesNotMatch(script, /XACT_ABORT|IDENTITY_INSERT/)
+    if (engine === 'postgresql') {
+      assert.match(script, /UPDATE "dbo"\."Labels" SET "Name" = 'new', "Active" = FALSE WHERE "Id" = 1;/)
+      assert.match(script, /OVERRIDING SYSTEM VALUE VALUES \(3, 'new', TRUE\);/)
+    } else {
+      assert.match(script, /DELETE FROM `dbo`\.`Labels` WHERE `Id` = 2;/)
+      assert.match(script, /INSERT INTO `dbo`\.`Labels` \(`Id`, `Name`, `Active`\) VALUES \(3, 'new', 1\);/)
+    }
+  }
+})
+
+test('native comparison scripts require exact column names for the row key', () => {
+  const cols = ['id', 'Name', 'Active']
+  const result = build([[1, 'old', true]], [[1, 'new', false]], { object:{ ...labels.object, engine:'postgresql' }, keyColumns:[comparisonColumns(cols, cols)[0].id] }, cols)
+  assert.equal(result.script, '')
+  assert.match(result.error!, /Key column id cannot be used/)
+})

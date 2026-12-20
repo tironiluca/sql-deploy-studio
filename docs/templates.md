@@ -31,7 +31,7 @@ metadata and never grants execution or approval permission.
 
 On Migration Scripts, open Expand, backfill and contract templates. Generate a
 draft, read its SQL and warnings, then save and deploy through the normal review
-path. Generation writes no database data. The supported generator uses simple
+path. Select the template database engine before generating. PostgreSQL uses native quoted names and types; MySQL targets the selected database and produces External-mode DDL. Generation writes no database data. The supported generator uses simple
 schema/table/column identifiers; broader SQL changes can use a manually authored
 and reviewed migration.
 
@@ -48,8 +48,7 @@ and reviewed migration.
   application dependencies before approval.
 
 Backfill uses External transaction mode. Each chunk commits the updates and its
-checkpoint in `dbo.__sql_deploy_backfills` together. A database application lock
-serializes checkpoint operations. The stable ID is bound to a definition hash;
+checkpoint together (`dbo.__sql_deploy_backfills` on SQL Server, `public.__sql_deploy_backfills` on PostgreSQL, or `__sql_deploy_backfills` in MySQL’s selected database). The deployment database lock and native checkpoint-row locks serialize reviewed operations; MySQL requires InnoDB and routine creation/execution privileges for its generated helper procedure. The stable ID is bound to a definition hash;
 changing its table, columns, version or chunk size under the same ID is rejected.
 The initial maximum key is fixed. Inserts above that ceiling are excluded; keep
 keys stable and coordinate concurrent writes/inserts/deletes with the application.
@@ -64,7 +63,7 @@ and ceiling keys and row counts using the selected authorized Query profile
 A cancellation, timeout or process loss can leave committed chunks. Existing
 execution receipts block blind retries. Inspect the target checkpoint and SQL
 receipts, reconcile the interrupted run through the normal recovery workflow,
-then submit the identical script in a new reviewed run. It resumes after the last
+then submit the identical script in a new reviewed run. On MySQL, if interruption left the generated helper procedure behind, inspect it and remove it before resuming the unchanged script. It resumes after the last
 committed key. A Completed checkpoint makes the script a no-op if the final
 migration-history write had been interrupted. Never mark partial work as rolled
 back. Never edit the SQL or reuse the ID for another data change.
@@ -75,4 +74,4 @@ for a measured disposable sandbox. Local tests parse generated SQL with
 [Microsoft ScriptDom](https://www.nuget.org/packages/Microsoft.SqlServer.TransactSql.ScriptDom/170.191.0)
 and cover template scope, stale revisions and immutable typed stage plans. The
 SQL integration check requires `SQLDEPLOY_TEST_SQL_CONNECTION`; absence of that
-variable does not qualify real checkpoint/locking/recovery behavior.
+variable does not qualify real checkpoint/locking/recovery behavior. Native template integration tests use `SQLDEPLOY_TEST_POSTGRES_CONNECTION` and `SQLDEPLOY_TEST_MYSQL_CONNECTION`; run with disposable databases.

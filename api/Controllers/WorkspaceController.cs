@@ -171,8 +171,6 @@ public sealed class WorkspaceController(AppDbContext db, WorkspaceAccess access,
         var target = await db.Targets.SingleOrDefaultAsync(t => t.Id == targetId);
         if (target is null) return NotFound();
         if (!access.Permissions.HasFlag(WorkspacePermission.Query)) return Forbid();
-        if (target.Engine != DatabaseEngines.SqlServer && request.AllowBackgroundUse)
-            return BadRequest(new { message = "Background use requires SQL Server." });
         if (!TargetConnections.Valid(target.Engine, request.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
         if (request.IsService && (!ProjectId.HasValue && access.WorkspaceId != "legacy" || !access.Permissions.HasFlag(WorkspacePermission.ManageConnections))) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 100 || request.Purpose is not ("ReadOnly" or "ReadWrite"))

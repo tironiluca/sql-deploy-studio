@@ -42,10 +42,21 @@ namespace SqlDeploy.Api.Controllers {
         return BadRequest(new { message = "Use a shared project workspace for changes that need independent approval." });
       ProfileBinding[] bindings = [];
       if (_db.ActiveWorkspace is not null) {
-        try { bindings = await _db.BindProfilesAsync(req.Stages.SelectMany(s => s.TargetIds).Distinct().ToArray(), req.Mode != DeployMode.DryRunCompile, req.ProfileSelections); }
+        try { bindings = await _db.BindProfilesAsync(req.Stages.SelectMany(s => s.TargetIds).Distinct().ToArray(), req.Mode != DeployMode.DryRunCompile, req.ProfileSelections, allowNative:true); }
         catch (UnauthorizedAccessException) { return NotFound(new { message = "One or more connections are unavailable." }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
       }
+
+      var allIds = req.Stages.SelectMany(stage => stage.TargetIds).Distinct().ToArray();
+      var allTargets = await _db.Targets.Where(t => allIds.Contains(t.Id)).ToListAsync();
+      if (allTargets.Count != allIds.Length) return NotFound(new { message = "One or more connections are unavailable." });
+      try {
+        var engine = DeploymentPlanner.TargetEngine(allTargets);
+        if (engine != DatabaseEngines.SqlServer && _planner is null)
+          return BadRequest(new { message = "Native pipelines require reviewed plans." });
+        if (engine == DatabaseEngines.MySql && req.Mode == DeployMode.DryRunTransaction)
+          return BadRequest(new { message = "MySQL does not support transaction simulation. Use compile checks or a disposable database." });
+      } catch(InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
 
       var requestedBy = CurrentUser;
       var pipeline = new DeploymentPipeline { Label = req.Label, RequestedBy = requestedBy };

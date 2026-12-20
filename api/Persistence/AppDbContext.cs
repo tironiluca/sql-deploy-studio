@@ -82,6 +82,11 @@ namespace SqlDeploy.Api.Persistence {
       return await ResolveConnectionAsync(target, crypto, purpose, profileId, ct, background);
     }
 
+    // Opt in only at call sites that dispatch to the target's actual provider.
+    public Task<string> EngineConnectionAsync(Target target, Services.CryptoService crypto, string purpose = "Read",
+      bool background = false, Guid? profileId = null, CancellationToken ct = default)
+      => ResolveConnectionAsync(target, crypto, purpose, profileId, ct, background);
+
     internal Task<string> InteractiveConnectionAsync(Target target, Services.CryptoService crypto, string purpose,
       Guid? profileId, CancellationToken ct) => ResolveConnectionAsync(target, crypto, purpose, profileId, ct, false);
 
@@ -96,17 +101,17 @@ namespace SqlDeploy.Api.Persistence {
       var profile = await ResolveProfileAsync(target, purpose == "Write", background, profileId);
       await RecordCredentialUseAsync(profile.Id, "UseCredential" + purpose);
       var connectionString=crypto.Decrypt(profile.EncryptedSecret);
-      if (target.Engine == DatabaseEngines.SqlServer) await Services.SandboxAccess.RequireAsync(this,connectionString,ct:ct);
+      await Services.SandboxAccess.RequireAsync(this, connectionString, ct:ct, engine:target.Engine);
       return connectionString;
     }
 
-    public async Task<ProfileBinding[]> BindProfilesAsync(Guid[] ids, bool write = true, IReadOnlyDictionary<Guid, Guid>? selections = null)
+    public async Task<ProfileBinding[]> BindProfilesAsync(Guid[] ids, bool write = true, IReadOnlyDictionary<Guid, Guid>? selections = null, bool allowNative = false)
     {
       if (ids.Length == 0) throw new InvalidOperationException("Select at least one connection.");
       var distinct = ids.Distinct().ToArray();
       var targets = await Targets.Where(t => distinct.Contains(t.Id)).ToListAsync();
       if (targets.Count != distinct.Length) throw new UnauthorizedAccessException("One or more connections are unavailable.");
-      foreach (var target in targets) DatabaseEngines.RequireSqlServer(target.Engine);
+      foreach (var target in targets) DatabaseEngines.RequireSupported(target.Engine, allowNative);
       if (ActiveWorkspace is null) return [];
       if (write && await Deployments.AnyAsync(d => d.ReconciledAtUtc == null && (d.Status == DeploymentStatuses.NeedsReconciliation || d.Status == DeploymentStatuses.PartiallyApplied || d.Status == DeploymentStatuses.RollbackFailed)
           && d.TargetIds.Any(id => distinct.Contains(id))))

@@ -66,3 +66,20 @@ test('the source table is detected from a single-table FROM clause', () => {
   assert.deepEqual(found('SELECT * FROM dbo.Users u JOIN sales.Orders o ON o.UserId = u.UserId'), ['Users', 'Orders'])
   assert.deepEqual(found('SELECT * FROM (SELECT 1 AS x) d'), [])
 })
+
+test('native INSERTs retain writable timestamps and escape text and binary per dialect', () => {
+  const pg = build(['DisplayName', 'Active', 'RowVer'], [["O'Brien", true, '2026-01-02']], { object:{ ...users, engine:'postgresql' } })
+  assert.match(pg.script, /INSERT INTO "dbo"\."Users" \("DisplayName", "Active", "RowVer"\) VALUES \('O''Brien', TRUE, '2026-01-02'\);/)
+  const mysql = build(['DisplayName', 'Avatar'], [['a\\b', 'AQID/w==']], { object:{ ...users, engine:'mysql' } })
+  assert.match(mysql.script, /INSERT INTO `dbo`\.`Users` \(`DisplayName`, `Avatar`\) VALUES \(CONVERT\(X'615c62' USING utf8mb4\), X'010203ff'\);/)
+  assert.equal(sqlLiteral('AQID/w==', 'bytea', 'postgresql'), "decode('010203ff', 'hex')")
+  assert.equal(sqlLiteral("a\\'b", 'text', 'postgresql'), "E'a\\\\''b'")
+})
+
+test('native result exports do not silently map case-mismatched names', () => {
+  for (const engine of ['postgresql', 'mysql'] as const) {
+    const result = build(['displayname'], [['not DisplayName']], { object:{ ...users, engine } })
+    assert.equal(result.script, '')
+    assert.match(result.skipped[0].reason, /not a column/)
+  }
+})

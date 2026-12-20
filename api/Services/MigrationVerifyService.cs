@@ -31,7 +31,14 @@ public static class VerifyStatuses
 public sealed class MigrationVerifyService
 {
     private readonly MigrationRunner _runner;
-    public MigrationVerifyService(MigrationRunner runner) => _runner = runner;
+    private readonly int _timeout;
+    private readonly int _lockTimeout;
+    public MigrationVerifyService(MigrationRunner runner, IConfiguration? configuration = null)
+    {
+        _runner = runner;
+        _timeout = Math.Clamp(configuration?.GetValue("Deployment:SqlCommandTimeoutSeconds", 120) ?? 120, 1, 3600);
+        _lockTimeout = Math.Clamp(configuration?.GetValue("Deployment:DatabaseLockTimeoutSeconds", 30) ?? 30, 1, 600);
+    }
 
     // Whitespace/comment-insensitive: SQL Server may re-format a restored
     // procedure body, which is not a real behavioural difference.
@@ -44,7 +51,8 @@ public sealed class MigrationVerifyService
         => schema.Where(kv => !IsHistoryTable(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
     internal static bool IsHistoryTable(string key) => string.Equals(key, "Table|dbo|__schema_migrations", StringComparison.OrdinalIgnoreCase);
 
-    public async Task<MigrationVerificationView> VerifyAsync(string connectionString, string scratchName, IReadOnlyList<Migration> all, IReadOnlyList<string> versions, string user)
+    public async Task<MigrationVerificationView> VerifyAsync(string connectionString, string scratchName, IReadOnlyList<Migration> all, IReadOnlyList<string> versions, string user,
+        string engine = DatabaseEngines.SqlServer, CancellationToken ct = default)
     {
         var steps = new List<VerifyStep>();
         var log = new List<string>();
@@ -70,8 +78,101 @@ public sealed class MigrationVerifyService
             return Result(false);
         }
 
+        if (engine != DatabaseEngines.SqlServer) return await VerifyNativeAsync();
+
         try { return await _runner.WithDatabaseLockAsync(connectionString,VerifyLockedAsync); }
         catch (Exception exception) { steps.Add(new("Connect to scratch database", VerifyStatuses.Failed, exception.Message)); return Result(false); }
+
+        async Task<MigrationVerificationView> VerifyNativeAsync()
+        {
+            var phase = "Connect to scratch database";
+            var changed = 0;
+            try
+            {
+                await using var connection = TargetConnections.Create(engine, connectionString);
+                await connection.OpenAsync(ct);
+                Task<IReadOnlyDictionary<string, SchemaSnapshotObject>> CaptureAsync()
+                    => NativeSchema.CaptureAsync(engine, connection, null, ct);
+                await using var lease = await NativeMigrations.LockAsync(connection, _lockTimeout, ct);
+                await NativeMigrations.CheckOutstandingAsync(connection, ct);
+
+                phase = "Check migrations";
+                var history = await NativeMigrations.HistoryAsync(connection, ct);
+                var apply = MigrationOrder.Sort(selected).Select(m => m.Version).ToArray();
+                if (all.GroupBy(m => m.Version).Any(group => group.Count() > 1)
+                    || history.Any(row => apply.Contains(row.Version)))
+                {
+                    steps.Add(new(phase, VerifyStatuses.Failed, "Choose unique, pending migrations on the scratch database."));
+                    return Result(false);
+                }
+                // Validate both directions before any write, including the
+                // hashes of already applied versions required for rollback.
+                MigrationRunner.ValidateIntegrity(all, history.ToDictionary(h => h.Version, h => Convert.FromHexString(h.Hash)));
+                foreach (var migration in selected)
+                {
+                    NativeMigrations.ValidateScript(engine, migration, "Up", DryRunMode.None);
+                    NativeMigrations.ValidateScript(engine, migration, "Down", DryRunMode.None);
+                }
+                steps.Add(new(phase, VerifyStatuses.Passed));
+
+                phase = "Read schema before";
+                var before = await CaptureAsync();
+                steps.Add(new(phase, VerifyStatuses.Passed, $"{before.Count} objects."));
+                phase = "Apply Up";
+                try
+                {
+                    await NativeMigrations.RunLockedAsync(connection, all, apply, "Up", user, ct, timeout:_timeout, publish:Publish);
+                }
+                catch (Exception ex) when (ex is not MigrationOutcomeUnknownException and not OperationCanceledException)
+                {
+                    steps.Add(new(phase, VerifyStatuses.Failed, "The selected migrations could not all be applied."));
+                    phase = "Clean up";
+                    await NativeMigrations.CheckOutstandingAsync(connection, ct);
+                    var partial = (await NativeMigrations.HistoryAsync(connection, ct)).Where(row => apply.Contains(row.Version)).Select(row => row.Version).ToArray();
+                    if (partial.Length > 0)
+                        await NativeMigrations.RunLockedAsync(connection, all, partial, "Down", user, ct, timeout:_timeout, publish:Publish);
+                    steps.Add(new(phase, VerifyStatuses.Info, "Rolled back any confirmed partial application."));
+                    return Result(false);
+                }
+                steps.Add(new(phase, VerifyStatuses.Passed, $"Applied {string.Join(", ", apply)}."));
+
+                // A failed observation must not prevent the Down step.
+                try
+                {
+                    var afterUp = await CaptureAsync();
+                    changed = SchemaCompareService.Compare(before, afterUp, null).Count(item => item.Status != "Identical");
+                    steps.Add(new("Schema after Up", VerifyStatuses.Info, $"{changed} captured object(s) changed."));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    steps.Add(new("Schema after Up", VerifyStatuses.Skipped, "Could not read the intermediate schema."));
+                }
+                phase = "Apply Down";
+                await NativeMigrations.RunLockedAsync(connection, all, apply, "Down", user, ct, timeout:_timeout, publish:Publish);
+                steps.Add(new(phase, VerifyStatuses.Passed));
+                phase = "Compare schema";
+                var finalHistory = await NativeMigrations.HistoryAsync(connection, ct);
+                if (!history.SequenceEqual(finalHistory))
+                {
+                    steps.Add(new(phase, VerifyStatuses.Failed, "Migration history differs after rollback."));
+                    return Result(false, upChanged:changed);
+                }
+                var after = await CaptureAsync();
+                var differences = SchemaCompareService.Compare(before, after, null).Where(item => item.Status != "Identical")
+                    .Select(item => new VerifyDifference(item.Key, item.Type, DescribeDifference(item.Status))).ToArray();
+                steps.Add(new(phase, differences.Length == 0 ? VerifyStatuses.Passed : VerifyStatuses.Failed,
+                    $"{differences.Length} captured object(s) differ after rollback."));
+                return Result(differences.Length == 0, differences, changed);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                steps.Add(new(phase, VerifyStatuses.Failed, ex is MigrationOutcomeUnknownException
+                    ? "The database outcome is uncertain. Inspect the migration history and reconcile before retrying."
+                    : "Verification failed. Check the database, grants and migration history before retrying."));
+                return Result(false, upChanged:changed);
+            }
+        }
 
         async Task<MigrationVerificationView> VerifyLockedAsync()
         {

@@ -58,7 +58,6 @@ namespace SqlDeploy.Api.Controllers {
       if (string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.ConnectionString))
         return BadRequest(new { message = "Name and connection string are required." });
       if (!TargetConnections.Valid(dto.Engine, dto.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
-      if (dto.Engine != DatabaseEngines.SqlServer && dto.AllowBackgroundUse) return BadRequest(new { message = "Background use requires SQL Server." });
       var enc = _crypto.Encrypt(dto.ConnectionString);
       var t = new Target { Engine = dto.Engine, Name = dto.Name.Trim(), EncryptedConnectionString = _db.ActiveWorkspace is null ? enc : "", Tags = NormalizeTags(dto.Tags),
         Folder = dto.Folder.Trim(), Environment = dto.Environment.Trim(), Description = dto.Description.Trim(), HeaderColor = ConnectionMetadata.Color(dto.HeaderColor),
@@ -82,7 +81,6 @@ namespace SqlDeploy.Api.Controllers {
       if (_db.ActiveWorkspace is not null && target.Revision != dto.Revision) return Conflict(new { message = "This connection changed. Refresh it before saving." });
       if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest(new { message = "Name is required." });
       if (!TargetConnections.Valid(target.Engine, dto.ConnectionString)) return BadRequest(new { message = TargetConnections.InvalidSettings });
-      if (target.Engine != DatabaseEngines.SqlServer && dto.AllowBackgroundUse == true) return BadRequest(new { message = "Background use requires SQL Server." });
       target.Name = dto.Name.Trim();
       target.Tags = NormalizeTags(dto.Tags);
       target.Folder = dto.Folder.Trim(); target.Environment = dto.Environment.Trim(); target.Description = dto.Description.Trim();

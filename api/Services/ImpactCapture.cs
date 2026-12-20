@@ -6,12 +6,13 @@ namespace SqlDeploy.Api.Services;
 
 public sealed record ImpactCaptureResult(DatabaseIdentity Identity, ImpactCatalog Catalog);
 
-public sealed class ImpactCapture
+public sealed partial class ImpactCapture
 {
     private readonly Func<string, bool, CancellationToken, Task<ImpactCaptureResult>> capture;
     public ImpactCapture() { capture = CaptureAsync; }
     internal ImpactCapture(Func<string, bool, CancellationToken, Task<ImpactCaptureResult>> capture) { this.capture = capture; }
-    public Task<ImpactCaptureResult> ReadAsync(string connection, bool blocking, CancellationToken ct) => capture(connection, blocking, ct);
+    public Task<ImpactCaptureResult> ReadAsync(string connection, bool blocking, CancellationToken ct, string engine = DatabaseEngines.SqlServer) =>
+        engine == DatabaseEngines.SqlServer ? capture(connection, blocking, ct) : CaptureNativeAsync(engine,connection,blocking,ct);
 
     private static async Task<ImpactCaptureResult> CaptureAsync(string connectionString, bool blocking, CancellationToken ct)
     {

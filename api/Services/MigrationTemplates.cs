@@ -1,9 +1,10 @@
+using SqlDeploy.Api.Models;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace SqlDeploy.Api.Services;
 
-public sealed record MigrationTemplateRequest(string Kind,string Version,string Schema,string Table,string Column,string Type="nvarchar(200)",string? KeyColumn=null,string? SourceColumn=null,Guid? BackfillId=null,int BatchSize=1000);
+public sealed record MigrationTemplateRequest(string Kind,string Version,string Schema,string Table,string Column,string Type="nvarchar(200)",string? KeyColumn=null,string? SourceColumn=null,Guid? BackfillId=null,int BatchSize=1000, string Engine=DatabaseEngines.SqlServer);
 public static class MigrationTemplates
 {
     private static readonly string[] Types=["int","bigint","bit","nvarchar(200)","nvarchar(4000)","decimal(18,2)","datetime2(7)","uniqueidentifier"];
@@ -12,15 +13,21 @@ public static class MigrationTemplates
         if(request.Kind is not ("Expand" or "Contract" or "Backfill") || request.Version is null || !Regex.IsMatch(request.Version,"^[A-Za-z0-9.-]{1,64}\\z")
             || new[]{request.Schema,request.Table,request.Column}.Any(s=>s is null || !Regex.IsMatch(s,"^[A-Za-z_][A-Za-z0-9_]{0,127}\\z")))
             throw new InvalidOperationException("Choose Expand, Contract or Backfill, a portable version, and simple SQL identifiers (letters, digits, underscores).");
+        if (!DatabaseEngines.IsSupported(request.Engine)) throw new InvalidOperationException("Choose a supported database engine.");
+        if (request.Engine != DatabaseEngines.SqlServer &&
+            new[] { request.Schema, request.Table, request.Column, request.KeyColumn, request.SourceColumn }.Any(name => name?.Length > 63))
+            throw new InvalidOperationException("Use native template identifiers of up to 63 characters.");
         var table=$"[{request.Schema}].[{request.Table}]";
         var column=$"[{request.Column}]";
         string up,down;string[] warnings;
         if(request.Kind=="Expand") {
             if(!Types.Contains(request.Type))throw new InvalidOperationException("Choose a supported nullable column type.");
+            if (request.Engine != DatabaseEngines.SqlServer) return NativeMigrationTemplates.Build(request);
             up=$"IF OBJECT_ID(N'{table}',N'U') IS NULL THROW 51000, 'Expand table is missing.', 1;\nIF COL_LENGTH(N'{table}',N'{request.Column}') IS NOT NULL THROW 51000, 'Expand column already exists. Review its definition.', 1;\nALTER TABLE {table} ADD {column} {request.Type} NULL;";
             down=$"ALTER TABLE {table} DROP COLUMN {column};";
             warnings=["Deploy compatible application readers and writers before backfilling. Down drops this new column and its data; review dependent objects first."];
         }else if(request.Kind=="Contract") {
+            if (request.Engine != DatabaseEngines.SqlServer) return NativeMigrationTemplates.Build(request);
             up=$"IF COL_LENGTH(N'{table}',N'{request.Column}') IS NULL THROW 51000, 'Contract column is missing.', 1;\nALTER TABLE {table} DROP COLUMN {column};";
             down="";
             warnings=["Contract permanently drops the selected column and has no automatic Down. Confirm all readers, writers, constraints and modules have migrated, validate the backfill, and verify a recovery backup before approval."];
@@ -29,6 +36,7 @@ public static class MigrationTemplates
                 || new[]{request.KeyColumn,request.SourceColumn}.Any(s=>s is null || !Regex.IsMatch(s,"^[A-Za-z_][A-Za-z0-9_]{0,127}\\z"))
                 || new[]{request.KeyColumn,request.SourceColumn,request.Column}.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=3)
                 throw new InvalidOperationException("Backfills require a stable ID, distinct integer key/source/destination columns and a chunk size of 1–10000.");
+            if (request.Engine != DatabaseEngines.SqlServer) return NativeMigrationTemplates.Build(request);
             up=Backfill(request,table,column);down="";
             warnings=["External transaction mode commits each chunk with its target checkpoint. Transaction simulation and automatic Down are unavailable. Interrupted work requires journal reconciliation and a new reviewed run of the identical script to resume.",
                 "Supported scope: ordinary tables, a nonnullable unique integer key and matching source/nullable destination types. The fixed initial key ceiling excludes later inserts above that key. Coordinate application writes, keep keys stable and validate completion before contract."];
@@ -39,7 +47,9 @@ public static class MigrationTemplates
 
     private static string Backfill(MigrationTemplateRequest r,string table,string column)
     {
-        var definition=ReleaseService.Hash(JsonSerializer.Serialize(r));
+        // Match the original SQL Server checkpoint hash, before the optional engine field was introduced.
+        var definition=ReleaseService.Hash(JsonSerializer.Serialize(new { r.Kind, r.Version, r.Schema, r.Table, r.Column, r.Type,
+            r.KeyColumn, r.SourceColumn, r.BackfillId, r.BatchSize }));
         return $$"""
 SET XACT_ABORT ON;
 IF @@TRANCOUNT<>0 THROW 51000, 'Backfill requires External transaction mode.', 1;

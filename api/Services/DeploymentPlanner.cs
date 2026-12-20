@@ -29,26 +29,55 @@ public sealed class DeploymentPlanner
         return new(identity, history,checks,await DeploymentPreflight.CaptureScopeAsync(connection,request.SchemaKeys,ct));
     }
 
+    internal static string TargetEngine(IEnumerable<Target> targets)
+    {
+        var engines = targets.Select(t => t.Engine).Distinct().ToList();
+        if (engines.Count != 1 || !DatabaseEngines.IsSupported(engines[0]))
+            throw new InvalidOperationException("Select connections for a single database engine per deployment.");
+        return engines[0];
+    }
+
+    internal static string RenderSql(string engine, string sql, IReadOnlyDictionary<string,string> identifiers) =>
+        engine == DatabaseEngines.SqlServer ? TypedSqlParameters.RenderIdentifiers(sql,identifiers)
+            : NativeSql.RenderIdentifiers(engine,sql,identifiers);
+
+    internal static Migration[] RenderMigrations(IEnumerable<Migration> migrations, IEnumerable<Target> targets, PlanDocument plan)
+    {
+        var engine = TargetEngine(targets);
+        return migrations.Select(m => m with
+        {
+            UpSql = RenderSql(engine,m.UpSql,plan.Identifiers),
+            DownSql = RenderSql(engine,m.DownSql,plan.Identifiers)
+        }).ToArray();
+    }
+
     public async Task<DeploymentPlan> FreezeAsync(AppDbContext db, ReleaseBundle release, CreatePlanRequest request, ProfileBinding[] bindings, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(request.Mode) || request.TargetIds is not {Length:>0 and <=100} || request.ReleaseId!=release.Id) throw new InvalidOperationException("Select a supported mode, release and at most 100 targets.");
         var document = ReleaseService.Read(release);
         var (values, identifiers) = TypedSqlParameters.Bind(document.Parameters, request.Parameters);
-        var assertions=document.Assertions.Select(a=>a with {Sql=TypedSqlParameters.RenderIdentifiers(a.Sql,identifiers)}).ToArray();
+        var targets = await db.Targets.Where(t => request.TargetIds.Contains(t.Id)).ToListAsync(ct);
+        if (targets.Count != request.TargetIds.Distinct().Count() || targets.Count == 0) throw new InvalidOperationException("Select available connections for this plan.");
+        var engine = TargetEngine(targets);
+        var assertions=document.Assertions.Select(a=>a with {Sql=RenderSql(engine,a.Sql,identifiers)}).ToArray();
+        if (engine != DatabaseEngines.SqlServer && assertions.Any(a => !NativeSql.IsSelect(a.Sql)))
+            throw new InvalidOperationException("Native validation gates require a single supported read-only SELECT.");
         if(request.Rollout is {} rollout)ProgressiveRollouts.Validate(rollout,request.TargetIds,request.Mode,assertions);
         var versions = document.SelectedVersions ?? document.Migrations.Select(m => m.Migration.Version).ToArray();
         var migrations = document.Migrations.Select(m => m.Migration with {
-            UpSql = TypedSqlParameters.RenderIdentifiers(m.Migration.UpSql, identifiers), DownSql = TypedSqlParameters.RenderIdentifiers(m.Migration.DownSql, identifiers)
+            UpSql = RenderSql(engine,m.Migration.UpSql, identifiers), DownSql = RenderSql(engine,m.Migration.DownSql, identifiers)
         }).ToArray();
-        var targets = await db.Targets.Where(t => request.TargetIds.Contains(t.Id)).ToListAsync(ct);
-        if (targets.Count != request.TargetIds.Distinct().Count() || targets.Count == 0) throw new InvalidOperationException("Select available connections for this plan.");
         var planned = new List<PlanTarget>();
         foreach (var target in targets.OrderBy(t => t.Id)) {
             var binding = bindings.SingleOrDefault(b => b.TargetId == target.Id);
-            var connection = await db.ConnectionAsync(target, crypto, request.Mode == DeployMode.DryRunCompile ? "Read" : "Write", true, binding?.ProfileId);
+            var connection = await db.EngineConnectionAsync(target, crypto, request.Mode == DeployMode.DryRunCompile ? "Read" : "Write", true, binding?.ProfileId, ct);
             PlanDatabaseState state;
-            try { state = await read(connection,new PreflightRequest(request.Mode,document.Prerequisites ?? [],document.SchemaPreconditionKeys ?? []), ct); }
+            var preflight = new PreflightRequest(request.Mode,document.Prerequisites ?? [],document.SchemaPreconditionKeys ?? []);
+            try { state = engine == DatabaseEngines.SqlServer ? await read(connection,preflight,ct)
+                : await NativeMigrations.InspectAsync(engine,connection,ct,preflight); }
             catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (engine != DatabaseEngines.SqlServer && ex is not InvalidOperationException)
+            { throw new InvalidOperationException("Native plan capture failed. Check database access, prerequisites and history."); }
             catch (Exception ex) { throw new InvalidOperationException("Plan capture failed: " + ErrorRedactor.Sanitize(ex.Message, [connection])); }
             if(request.Mode!=DeployMode.Rollback && document.ExpectedSchema is {} expected){
                 try{DeploymentPreflight.ValidateScope(expected,state.Schema ?? []);}catch(InvalidOperationException){throw new InvalidOperationException("Live schema differs from the release's frozen expectation. Check it again and freeze a newly reviewed release.");}
@@ -59,9 +88,14 @@ public sealed class DeploymentPlanner
             if (direction == "Down" && string.IsNullOrWhiteSpace(request.ToVersion)) throw new InvalidOperationException("Rollback plans require a kept version.");
             var steps = direction == "Down" ? MigrationRunner.PlanRollback(migrations, state.History.Where(h => string.CompareOrdinal(h.Version, request.ToVersion) > 0).Select(h => h.Version).ToArray())
                 : migrations.Where(m => versions.Contains(m.Version) && !state.History.Any(h => h.Version == m.Version)).ToArray();
-            foreach (var migration in steps) MigrationTransactionPolicy.Validate(migration, direction, request.Mode == DeployMode.DryRunTransaction ? DryRunMode.TransactionSimulated : request.Mode == DeployMode.DryRunCompile ? DryRunMode.CompileOnly : DryRunMode.None);
+            var dryRun = request.Mode == DeployMode.DryRunTransaction ? DryRunMode.TransactionSimulated : request.Mode == DeployMode.DryRunCompile ? DryRunMode.CompileOnly : DryRunMode.None;
+            foreach (var migration in steps)
+            {
+                if (engine == DatabaseEngines.SqlServer) MigrationTransactionPolicy.Validate(migration, direction, dryRun);
+                else NativeMigrations.ValidateScript(engine,migration,direction,dryRun);
+            }
             planned.Add(new(target.Id, state.Identity, state.History, HistoryHash(state.History), steps.Select(m => new PlanStep(m.Version, direction,
-                ReleaseService.Hash(direction == "Up" ? m.UpSql : m.DownSql), direction == "Up" ? document.Migrations.Single(f => f.Migration.Version == m.Version).Findings : document.Migrations.Single(f => f.Migration.Version == m.Version).DownFindings ?? [])).ToArray(),
+                ReleaseService.Hash(direction == "Up" ? m.UpSql : m.DownSql), engine != DatabaseEngines.SqlServer ? MigrationLinter.AnalyzeNativeDirection(m,engine,direction).ToArray() : direction == "Up" ? document.Migrations.Single(f => f.Migration.Version == m.Version).Findings : document.Migrations.Single(f => f.Migration.Version == m.Version).DownFindings ?? [])).ToArray(),
                 [..state.Checks ?? [],new PreflightFinding("RollbackAvailability",steps.All(m=>!string.IsNullOrWhiteSpace(m.DownSql)),steps.All(m=>!string.IsNullOrWhiteSpace(m.DownSql))?"Down scripts are available for every planned step.":"Missing Down scripts: "+string.Join(", ",steps.Where(m=>string.IsNullOrWhiteSpace(m.DownSql)).Select(m=>m.Version)),request.Mode==DeployMode.Rollback)],
                 state.Schema ?? [],document.Prerequisites ?? [],request.Mode,EnvironmentPolicies.EnvironmentKey(target.Environment)));
         }

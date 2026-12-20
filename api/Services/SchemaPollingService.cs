@@ -122,8 +122,12 @@ public sealed class SchemaPollingWorker : BackgroundService
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         await ExecutionAccess.ApplyAsync(db, task.WorkspaceId, task.ActorUserId, WorkspacePermission.Query);
-        var target = (await ExecutionAccess.TargetsAsync(db, [task.TargetId], task.ProfileBindingsJson, false,crypto)).Single();
-        var objects = await SchemaCompareService.CaptureSchemaAsync(crypto.Decrypt(target.EncryptedConnectionString), SchemaPollingOptions.Read(task.OptionsJson).ObjectTypes, ct);
+        var target = (await ExecutionAccess.TargetsAsync(db, [task.TargetId], task.ProfileBindingsJson, false,crypto,allowNative:true)).Single();
+        var connection = crypto.Decrypt(target.EncryptedConnectionString);
+        var types = SchemaPollingOptions.Read(task.OptionsJson).ObjectTypes;
+        var objects = target.Engine == DatabaseEngines.SqlServer
+            ? await SchemaCompareService.CaptureSchemaAsync(connection, types, ct)
+            : await NativeSchema.CaptureAsync(target.Engine, connection, types, ct);
         return objects.Values.ToArray();
     }
 
@@ -362,8 +366,10 @@ public sealed class SchemaPollingWorker : BackgroundService
                             ? new SchemaStructure(1, o.Columns, o.Keys.Order(StringComparer.Ordinal).ToArray(), o.Checks.Order(StringComparer.Ordinal).ToArray(), o.ForeignKeys.Order(StringComparer.Ordinal).ToArray(), o.Indexes.Order(StringComparer.Ordinal).ToArray())
                             : o.Type == "TableType" && o.Columns is not null
                                 ? new SchemaStructure(1, o.Columns, null, null, null, null) : null;
-                        return new TrackedSchemaObject(o.Key, SchemaPollingFiles.FileName(o.Key), hash, script, structure, options.Comparison);
+                        return new TrackedSchemaObject(o.Key, SchemaPollingFiles.FileName(o.Key), hash, script, structure, o.Engine is null or DatabaseEngines.SqlServer ? options.Comparison : null);
                     }).ToArray();
+                    if (tracked.Select(o => o.File).Distinct(StringComparer.OrdinalIgnoreCase).Count() != tracked.Length)
+                        throw new InvalidOperationException("Schema object file names collide on a portable file system. Narrow the capture scope or rename conflicting objects.");
                     run.CaptureJson = JsonSerializer.Serialize(tracked);
                     run.ObjectCount = tracked.Length;
                     run.Status = "Pending";

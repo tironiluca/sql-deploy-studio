@@ -42,7 +42,7 @@ export default function FleetStatus({ onDeployVersions }: { onDeployVersions?: (
 
   return <section aria-labelledby="fleet-status-heading">
     <h3 id="fleet-status-heading">Migration status</h3>
-    <p className="hint">Which migrations each connection has applied, read from its <code>dbo.__schema_migrations</code> table. Reading status changes nothing. Clearing orphaned history requires a preview and confirmation.</p>
+    <p className="hint">Which migrations each connection has applied, read from its <code>__schema_migrations</code> table. Reading status changes nothing. Clearing orphaned history requires a preview and confirmation.</p>
     <div className="fleet-toolbar">
       <label>Search connections <input className="input" placeholder="Name or tag…" value={filter} onChange={event => setFilter(event.target.value)} /></label>
       <label className="schema-toggle"><input type="checkbox" checked={onlyAttention} onChange={event => setOnlyAttention(event.target.checked)} /> Only connections needing attention</label>

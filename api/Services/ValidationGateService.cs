@@ -15,14 +15,20 @@ public sealed class ValidationGateService
     private readonly Func<SqlConnection,SqlTransaction?,ReleaseAssertion,BoundSqlParameter[],CancellationToken,Task<ValidationOutcome>> evaluate;
     public ValidationGateService(DeploymentWorkStore work) : this(work,EvaluateSqlAsync) {}
     internal ValidationGateService(DeploymentWorkStore work,Func<SqlConnection,SqlTransaction?,ReleaseAssertion,BoundSqlParameter[],CancellationToken,Task<ValidationOutcome>> evaluate) {this.work=work;this.evaluate=evaluate;}
-    public async Task RunAsync(Deployment deployment,Guid? attemptId,Target target,PlanDocument plan,string phase,SqlConnection connection,SqlTransaction? transaction,CancellationToken ct)
+    public Task RunAsync(Deployment deployment,Guid? attemptId,Target target,PlanDocument plan,string phase,SqlConnection connection,SqlTransaction? transaction,CancellationToken ct)
+        => RunChecksAsync(deployment,attemptId,target,plan,phase,assertion=>evaluate(connection,transaction,assertion,plan.Parameters,ct),ct);
+
+    internal Task RunNativeAsync(Deployment deployment,Guid? attemptId,Target target,PlanDocument plan,string phase,DbConnection connection,DbTransaction? transaction,CancellationToken ct)
+        => RunChecksAsync(deployment,attemptId,target,plan,phase,assertion=>EvaluateNativeAsync(connection,transaction,assertion,plan.Parameters,ct),ct);
+
+    private async Task RunChecksAsync(Deployment deployment,Guid? attemptId,Target target,PlanDocument plan,string phase,Func<ReleaseAssertion,Task<ValidationOutcome>> check,CancellationToken ct)
     {
         foreach(var assertion in (plan.Assertions ?? []).Where(a=>a.Phase==phase)) {
             ct.ThrowIfCancellationRequested();
             var skipped=phase=="Post" && plan.Mode==DeployMode.DryRunCompile;
             var started=System.Diagnostics.Stopwatch.GetTimestamp();
             var outcome=skipped?new ValidationOutcome("Skipped","Compile-only mode does not execute migrations; post-deployment checks require Apply or transaction simulation.")
-                :await evaluate(connection,transaction,assertion,plan.Parameters,ct);
+                :await check(assertion);
             var duration=System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             await work.WriteAsync(db=>{
                 db.ValidationEvidence.Add(new ValidationEvidence {DeploymentId=deployment.Id,ReleaseId=plan.ReleaseId,PlanId=deployment.PlanId!.Value,AttemptId=attemptId,TargetId=target.Id,
@@ -32,6 +38,33 @@ public sealed class ValidationGateService
             OperationsTelemetry.RecordValidation(duration,phase,outcome.Status);
             if(outcome.Status=="Cancelled")throw new OperationCanceledException(ct);
             if(outcome.Status!="Passed" && !skipped)throw new ValidationGateException(assertion.Id,phase,outcome.Status);
+        }
+    }
+
+    internal static async Task<ValidationOutcome> EvaluateNativeAsync(DbConnection connection,DbTransaction? transaction,
+        ReleaseAssertion assertion,BoundSqlParameter[] parameters,CancellationToken ct)
+    {
+        if (!NativeSql.IsSelect(assertion.Sql)) return new("SqlError","Only a supported read-only SELECT is allowed.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(assertion.TimeoutSeconds));
+        try
+        {
+            await using var owned = transaction is null ? await NativeSql.BeginReadAsync(connection,timeout.Token) : null;
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction ?? owned;
+            command.CommandTimeout = assertion.TimeoutSeconds;
+            command.CommandText = assertion.Sql;
+            NativeSql.AddParameters(command,parameters);
+            await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess,timeout.Token);
+            var outcome = await EvaluateReaderAsync(reader,assertion,timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            return outcome;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or DbException or InvalidOperationException or FormatException or OverflowException)
+        {
+            if (ct.IsCancellationRequested) return new("Cancelled","Validation was cancelled.");
+            if (timeout.IsCancellationRequested) return new("Timeout","Validation exceeded its timeout.");
+            return new("SqlError","Native SQL assertion failed. Check its SQL and database permissions.");
         }
     }
 

@@ -17,7 +17,7 @@ public sealed class PlansController(AppDbContext db, DeploymentPlanner planner) 
         try {
             if(submission.ReplayId is {} existing){var saved=await DeploymentPlanner.GetAsync(db,existing);return Ok(new{saved.Id,saved.ReleaseId,saved.Sha256,document=DeploymentPlanner.Read(saved)});}
             var release = await ReleaseService.GetAsync(db, request.ReleaseId);
-            var bindings = await db.BindProfilesAsync(request.TargetIds, request.Mode != DeployMode.DryRunCompile, request.ProfileSelections);
+            var bindings = await db.BindProfilesAsync(request.TargetIds, request.Mode != DeployMode.DryRunCompile, request.ProfileSelections, allowNative:true);
             var plan = await planner.FreezeAsync(db, release, request, bindings, HttpContext.RequestAborted);
             var actual=await submission.CommitAsync(plan.Id);if(actual!=plan.Id)plan=await DeploymentPlanner.GetAsync(db,actual);
             return Ok(new { plan.Id, plan.ReleaseId, plan.Sha256, document = DeploymentPlanner.Read(plan) });

@@ -66,7 +66,13 @@ public sealed class TemplatesController(AppDbContext db,MigrationParser parser,I
     public async Task<IActionResult> Backfills(Guid targetId,CancellationToken ct) {
         if(!db.Permissions.HasFlag(WorkspacePermission.Query))return Forbid();
         var target=await db.Targets.SingleOrDefaultAsync(t=>t.Id==targetId,ct);if(target is null)return NotFound();
-        var connectionString=await db.ConnectionAsync(target,crypto);
+        var connectionString=await db.EngineConnectionAsync(target,crypto,ct:ct);
+        if (target.Engine != DatabaseEngines.SqlServer)
+        {
+            try { return Ok(await NativeMigrationTemplates.CheckpointsAsync(target.Engine, connectionString, ct)); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { return BadRequest(new { message = "Could not read backfill checkpoints. Check the connection, database and permissions." }); }
+        }
         await using var connection=new SqlConnection(connectionString);await connection.OpenAsync(ct);
         if(await connection.ExecuteScalarAsync<int>(new CommandDefinition("SELECT CASE WHEN OBJECT_ID(N'dbo.__sql_deploy_backfills',N'U') IS NULL THEN 0 ELSE 1 END",commandTimeout:30,cancellationToken:ct))==0)return Ok(Array.Empty<object>());
         return Ok(await connection.QueryAsync(new CommandDefinition("SELECT TOP(200) id,CONVERT(varchar(64),definition_hash,2) AS definitionHash,upper_key AS upperKey,last_key AS lastKey,rows_changed AS rowsChanged,status,updated_at AS updatedAtUtc FROM dbo.__sql_deploy_backfills ORDER BY updated_at DESC",commandTimeout:30,cancellationToken:ct)));

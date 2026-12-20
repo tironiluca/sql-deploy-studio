@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using SqlDeploy.Api.Models;
 
 namespace SqlDeploy.Api.Services;
 
@@ -26,8 +27,17 @@ public static class MigrationLinter
 {
     private const RegexOptions Ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    public static IReadOnlyList<MigrationFinding> Analyze(Migration migration)
+    public static IReadOnlyList<MigrationFinding> Analyze(Migration migration, string engine = DatabaseEngines.SqlServer)
     {
+        if (engine != DatabaseEngines.SqlServer)
+        {
+            var native = AnalyzeNativeDirection(migration, engine, "Up").ToList();
+            if (!string.IsNullOrWhiteSpace(migration.DownSql))
+                native.AddRange(AnalyzeNativeDirection(migration, engine, "Down")
+                    .Where(f => f.Code is not ("NATIVE_CHECK_SCOPE" or "EXTERNAL_TRANSACTION_MODE"))
+                    .Select(f => f with { Message = "(Down script) " + f.Message }));
+            return native;
+        }
         var findings = new List<MigrationFinding>();
         if (migration.TransactionMode == MigrationTransactionMode.External)
             findings.Add(new(LintSeverities.High, "EXTERNAL_TRANSACTION_MODE", "This script controls its transactions. SQL and migration history cannot share one atomic commit; transaction simulation is unavailable."));
@@ -39,6 +49,23 @@ public static class MigrationLinter
             findings.Add(new(LintSeverities.Warning, "NO_DOWN", "There is no Down script: this migration cannot be rolled back, and a partial failure on other connections cannot be compensated here."));
         else
             findings.AddRange(AnalyzeScript(migration.DownSql).Select(f => f with { Message = "(Down script) " + f.Message }));
+        return findings;
+    }
+
+    // Native syntax is not T-SQL. Reuse the runner's dialect/transaction checks
+    // without claiming to have parsed arbitrary routines or detected data loss.
+    public static IReadOnlyList<MigrationFinding> AnalyzeNativeDirection(Migration migration, string engine, string direction)
+    {
+        if (engine is not (DatabaseEngines.PostgreSql or DatabaseEngines.MySql))
+            throw new InvalidOperationException("Choose a supported native database engine.");
+        var findings = new List<MigrationFinding>();
+        if (migration.TransactionMode == MigrationTransactionMode.External)
+            findings.Add(new(LintSeverities.High, "EXTERNAL_TRANSACTION_MODE", "External scripts may commit independently of migration history; transaction simulation is unavailable. Review recovery before deployment."));
+        if (direction == "Up" && string.IsNullOrWhiteSpace(migration.DownSql))
+            findings.Add(new(LintSeverities.Warning, "NO_DOWN", "There is no Down script: this migration cannot be automatically rolled back."));
+        try { NativeMigrations.ValidateScript(engine, migration, direction, DryRunMode.None); }
+        catch (InvalidOperationException ex) { findings.Add(new(LintSeverities.High, "NATIVE_TRANSACTION_POLICY", ex.Message)); }
+        findings.Add(new(LintSeverities.Info, "NATIVE_CHECK_SCOPE", "Native checks cover transaction policy, not full SQL syntax, permissions or data-loss risks. Review and test on a disposable database."));
         return findings;
     }
 
