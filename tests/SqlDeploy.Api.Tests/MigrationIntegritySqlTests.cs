@@ -53,6 +53,30 @@ public sealed class MigrationIntegritySqlTests
         await transaction.RollbackAsync();
     }
 
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
+    [InlineData("SELECT CAST(42 AS int)", "Scalar", "Int", "42", "Passed", false)]
+    [InlineData("SELECT CAST(NULL AS int)", "Scalar", "Int", null, "Passed", false)]
+    [InlineData("SELECT CAST('42' AS varchar(2))", "Scalar", "Int", "42", "UnexpectedType", false)]
+    [InlineData("SELECT 1 WHERE 1=0", "Scalar", "Int", "1", "UnexpectedShape", false)]
+    [InlineData("SELECT 1, 2", "Scalar", "Int", "1", "UnexpectedShape", false)]
+    [InlineData("SELECT 1; SELECT 1", "Scalar", "Int", "1", "UnexpectedShape", false)]
+    [InlineData("SELECT 1 WHERE 1=0", "ZeroRows", null, null, "Passed", false)]
+    [InlineData("SELECT 1", "ZeroRows", null, null, "Failed", false)]
+    [InlineData("SELECT REPLICATE(CAST(N'x' AS nvarchar(max)),10000)", "Scalar", "NVarChar", "x", "TruncatedEvidence", true)]
+    public async Task LiveAssertionsDistinguishTypedValuesShapesAndEvidenceBounds(
+        string sql, string kind, string? type, string? expected, string status, bool truncated)
+    {
+        await using var database = await Database.CreateAsync(Configured);
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        var assertion = new ReleaseAssertion("shape","Pre",sql,kind,type ?? "NVarChar",Expected:expected);
+        var result = await ValidationGateService.EvaluateSqlAsync(connection,null,assertion,[],default);
+        Assert.Equal(status,result.Status);
+        Assert.Equal(truncated,result.Truncated);
+        Assert.True(result.Evidence.Length < 300);
+    }
+
     [SqlServerFact]
     [Trait("Qualification", "SqlServer")]
     public async Task ReviewedHistoryIsRecheckedUnderTheDatabaseLockAndDataValuesAreBound()
