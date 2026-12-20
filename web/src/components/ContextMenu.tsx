@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 export type ContextMenuItem = { label:string, onSelect:() => void, separatorBefore?:boolean }
-export type ContextMenuState = { x:number, y:number, label:string, items:ContextMenuItem[] }
+export type ContextMenuState = { x:number, y:number, label:string, items:ContextMenuItem[], anchor:HTMLElement }
 
 // A small action menu for the explorer tree. It opens at the pointer (or beside the element it was
 // opened from with the keyboard), moves focus into the menu, and closes on Escape, Tab, a press
-// outside it, scrolling or a resize. onClose(true) asks the owner to return focus to the trigger.
+// outside it, scrolling that moves its trigger, or a viewport resize. onClose(true) asks the owner to return focus to the trigger.
 export default function ContextMenu({ menu, onClose }:{ menu:ContextMenuState, onClose:(restoreFocus?:boolean) => void }) {
   const element = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState({ left:menu.x, top:menu.y })
@@ -18,18 +18,29 @@ export default function ContextMenu({ menu, onClose }:{ menu:ContextMenuState, o
 
   useEffect(() => {
     const dismiss = (event:Event) => { if (!element.current?.contains(event.target as Node)) onClose() }
+    const initial = menu.anchor.getBoundingClientRect()
+    const width = window.innerWidth, height = window.innerHeight
+    // A scroll/resize event can arrive after the click that opened the menu,
+    // even though the geometry already settled (notably on narrow screens).
+    // Only dismiss when the trigger or viewport actually moves.
+    const scroll = (event:Event) => {
+      if (element.current?.contains(event.target as Node)) return
+      const next = menu.anchor.getBoundingClientRect()
+      if (!menu.anchor.isConnected || Math.abs(next.x - initial.x) > 1 || Math.abs(next.y - initial.y) > 1) onClose()
+    }
+    const resize = () => { if (window.innerWidth !== width || window.innerHeight !== height) onClose() }
     const close = () => onClose()
     document.addEventListener('pointerdown', dismiss, true)
-    document.addEventListener('scroll', dismiss, true)
-    window.addEventListener('resize', close)
+    document.addEventListener('scroll', scroll, true)
+    window.addEventListener('resize', resize)
     window.addEventListener('blur', close)
     return () => {
       document.removeEventListener('pointerdown', dismiss, true)
-      document.removeEventListener('scroll', dismiss, true)
-      window.removeEventListener('resize', close)
+      document.removeEventListener('scroll', scroll, true)
+      window.removeEventListener('resize', resize)
       window.removeEventListener('blur', close)
     }
-  }, [onClose])
+  }, [menu, onClose])
 
   function handleKey(event:KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(element.current!.querySelectorAll<HTMLElement>('[role="menuitem"]'))

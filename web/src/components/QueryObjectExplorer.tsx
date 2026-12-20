@@ -53,7 +53,7 @@ export default function QueryObjectExplorer({ metadata, onInsert, onOpenScript, 
     event.preventDefault()
     const box = (trigger ?? event.currentTarget).getBoundingClientRect(), positioned = event.clientX !== 0 || event.clientY !== 0
     menuTrigger.current = trigger
-    setMenu({ x:positioned ? event.clientX : box.left, y:positioned ? event.clientY : box.bottom, label, items })
+    setMenu({ x:positioned ? event.clientX : box.left, y:positioned ? event.clientY : box.bottom, label, items, anchor:trigger ?? event.currentTarget })
   }
 
   // Scripts open in a new SQL tab for review; nothing runs until the user runs it.
