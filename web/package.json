@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "playwright test",
-    "build:pages": "vite build --config vite.pages.config.ts"
+    "build:pages": "vite build --config vite.pages.config.ts",
+    "test:pages:unit": "node --import tsx --test website/tests/*.test.ts"
   },
   "dependencies": {
     "@microsoft/signalr": "^8.0.0",
