@@ -165,6 +165,38 @@ public sealed class DeploymentStepSqlTests
         Assert.Null((await review.Deployments.FindAsync(fixture.Deployment.Id))!.ReconciledAtUtc);
     }
 
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApprovedWorkerExecutesFrozenSqlAfterDraftChangesOrDeletion(bool delete)
+    {
+        await using var first = await SqlDatabase.CreateAsync(Configured);
+        await using var second = await SqlDatabase.CreateAsync(Configured);
+        using var fixture = new Fixture(first.ConnectionString, second.ConnectionString);
+        const string filename = "0001_immutable.sql";
+        const string approved = "CREATE TABLE dbo.ApprovedOnly(Id int); INSERT dbo.ApprovedOnly VALUES(42);";
+        fixture.Write(filename, approved);
+        await fixture.ExecuteAsync(() =>
+        {
+            if (delete) fixture.DeleteDraft(filename);
+            else fixture.Write(filename,"CREATE TABLE dbo.ChangedDraft(Id int);");
+        });
+        foreach (var target in new[]{first,second})
+        {
+            Assert.Equal(42,await target.ScalarAsync("SELECT Id FROM dbo.ApprovedOnly"));
+            Assert.Equal(0,await target.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='ChangedDraft'"));
+            Assert.Equal(1,await target.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations WHERE version='0001'"));
+        }
+        await using var verify=fixture.Scoped();
+        var saved=await verify.Deployments.SingleAsync();
+        Assert.Equal(DeploymentStatuses.Succeeded,saved.Status);
+        Assert.NotNull(saved.ReleaseId);
+        Assert.NotNull(saved.PlanId);
+        Assert.Equal(2,await verify.DeploymentSteps.CountAsync(s=>s.State==StepStates.Committed));
+        Assert.All(await verify.DeploymentScripts.Where(s=>s.StepId!=null).ToListAsync(),script=>Assert.DoesNotContain("ChangedDraft",script.Sql));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempFolder folder=new();private readonly FileDatabase app=new();
@@ -209,10 +241,11 @@ public sealed class DeploymentStepSqlTests
             Store = new DeploymentWorkStore(app, configuration);
         }
         public void Write(string name,string sql){Directory.CreateDirectory(MigrationsPath);File.WriteAllText(Path.Combine(MigrationsPath,name),sql);}
+        public void DeleteDraft(string name)=>File.Delete(Path.Combine(MigrationsPath,name));
         public IReadOnlyList<Migration> Migrations()=>new MigrationParser().Load(MigrationsPath);
         public AppDbContext Scoped(){var db=app.CreateDbContext();if(Scope is not null)db.UseWorkspace(Scope,actor);return db;}
         public DeploymentRecoveryController Recovery(AppDbContext db)=>new(db,crypto,app){ControllerContext=new ControllerContext {HttpContext=new DefaultHttpContext {User=new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name,"Requester")],"Test"))}}};
-        public async Task ExecuteAsync(){
+        public async Task ExecuteAsync(Action? afterApproval = null){
             if (Scope is not null)
             {
                 await using var db = Scoped();
@@ -246,6 +279,7 @@ public sealed class DeploymentStepSqlTests
                     });
                 await db.SaveChangesAsync();
             }
+            afterApproval?.Invoke();
             var attempt=(await Store.ClaimAsync("test",DateTime.UtcNow))!;
             var service=new DeploymentService(Runner,new MigrationParser(),null!,crypto,Store,new DeploymentWorkSignal(),app,new TestWebEnvironment(folder.Path),configuration);
             await service.ExecuteAttemptAsync(attempt,default);await Store.CompleteAsync(attempt.Id,"test");
