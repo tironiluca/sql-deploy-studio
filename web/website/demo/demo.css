@@ -114,3 +114,8 @@ tr:last-child td { border-bottom:0; }
   .sidebar nav a { font-size:.73rem; gap:5px; }
   .fleet-counts { grid-template-columns:1fr; }
 }
+.panel-actions .button span { color:inherit; }
+.scroll-hint { display:none; }
+@media (max-width:720px) {
+  .scroll-hint { display:block; font-size:.75rem !important; margin-bottom:8px; }
+}

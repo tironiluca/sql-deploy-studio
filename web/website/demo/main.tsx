@@ -45,6 +45,7 @@ function QueryPanel({ engine }: { engine:Engine }) {
       <div className="count-grid">{(Object.keys(descriptions) as (keyof typeof descriptions)[]).map(kind => <div key={kind} className={'stat '+kind}><span>{descriptions[kind]}</span><strong aria-label={descriptions[kind]+' rows'}>{result.counts[kind]}</strong></div>)}</div>
       <div className="panel result-panel">
         <div className="result-header"><div><h3>Row differences</h3><p>{baseline} → {candidate} · matched on id</p></div><label className="check"><input type="checkbox" checked={showUnchanged} onChange={event => setShowUnchanged(event.target.checked)} /> Show unchanged</label></div>
+        <p className="scroll-hint">Scroll the table to see both environments.</p>
         <div className="table-scroll" tabIndex={0} aria-label="Scrollable comparison results"><table><thead><tr><th>Status</th><th>ID</th><th>Item</th><th>{baseline} quantity</th><th>{candidate} quantity</th></tr></thead>
           <tbody>{result.rows.filter(row => row.kind !== 'unchanged' || showUnchanged).map(row => <tr key={String((row.left ?? row.right)?.[0])}><td><span className={'pill '+row.kind}>{descriptions[row.kind]}</span></td><td>{String((row.left ?? row.right)?.[0])}</td><td>{String((row.left ?? row.right)?.[1])}</td><td>{row.left ? String(row.left[2]) : '—'}</td><td className={row.kind === 'changed' ? 'changed-value' : undefined}>{row.right ? String(row.right[2]) : '—'}</td></tr>)}</tbody>
         </table></div>
