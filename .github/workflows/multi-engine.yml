@@ -5,6 +5,7 @@ on:
     paths:
       - 'api/**'
       - 'tests/**'
+      - 'examples/getting-started/**'
       - 'web/**'
       - '.github/workflows/multi-engine.yml'
   push:

@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible problem or regression
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a disposable database and synthetic examples. Do not attach real credentials,
+        private SQL, customer data or security vulnerabilities. See SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: e.g. v0.2.0 or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database engine
+      options:
+        - SQL Server / Azure SQL
+        - PostgreSQL
+        - MySQL
+        - Not engine-specific
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Hosting mode, OS, browser and database version (if relevant).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include minimal synthetic SQL or test data when helpful.
+      placeholder: "1. Open …\n2. Select …\n3. Run …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted logs, screenshots or additional context

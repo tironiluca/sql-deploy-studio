@@ -1,0 +1,22 @@
+name: Documentation or example
+description: Improve onboarding, guides or sample SQL
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Document, page or example
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What could be clearer?
+      description: Include the expected example or missing information.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Environment or additional context

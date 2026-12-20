@@ -7,6 +7,11 @@ on:
       - 'web/**'
       - 'scripts/*standalone.ps1'
       - '.github/workflows/standalone-smoke.yml'
+      - '.github/release-draft.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/release-draft.json'
   workflow_dispatch:
 
 permissions:
@@ -32,3 +37,68 @@ jobs:
       - name: Launch the package and verify LocalDB after restart
         shell: pwsh
         run: ./scripts/test-standalone.ps1 -Archive (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip')
+
+      - name: Record verified package checksum
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip'
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt'), "$hash  SqlDeployStudio-win-x64.zip`n", [Text.Encoding]::ASCII)
+      - name: Upload verified package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SqlDeployStudio-win-x64
+          path: |
+            ${{ runner.temp }}/SqlDeployStudio-win-x64.zip
+            ${{ runner.temp }}/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    # Only an explicit release-manifest change on main requests a release.
+    # PR builds and manual smoke runs never receive release write permission.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: standalone-draft-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SqlDeployStudio-win-x64
+          path: release-assets
+      - name: Verify package and create review-only draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(jq -er '.tag' .github/release-draft.json)"
+          notes="$(jq -er '.notes' .github/release-draft.json)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$notes" == "docs/releases/$tag.md" && -f "$notes" ]]
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to replace it."
+            exit 1
+          fi
+          # Refuse an existing tag: the draft must refer to the exact tested commit.
+          if git ls-remote --exit-code origin "refs/tags/$tag" > /dev/null; then
+            echo "Tag $tag already exists; choose a fresh release version."
+            exit 1
+          else
+            status=$?
+            test "$status" -eq 2
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "SQL Deploy Studio $tag" --notes-file "$notes" \
+            release-assets/SqlDeployStudio-win-x64.zip release-assets/SHA256SUMS.txt
