@@ -81,7 +81,7 @@ export default function MigrationEditorDialog({ editor, busy, adapting, error, d
       <div className="migration-editor-footer">
         {error && <p className="error-message" role="alert">{error}</p>}
         <div className="migration-actions">
-          <button className="btn nav-button" type="button" disabled={busy || !canEdit || !editor.content.trim()} onClick={onAdapt}>{adapting ? 'Checking…' : editor.engine && editor.engine !== 'sqlserver' ? 'Check for deployment' : 'Adapt for deployment'}</button>
+          <button className="btn nav-button" type="button" disabled={busy || !canEdit || !editor.content.trim()} onClick={onAdapt}>{editor.engine && editor.engine !== 'sqlserver' ? (adapting ? 'Checking…' : 'Check for deployment') : (adapting ? 'Adapting…' : 'Adapt for deployment')}</button>
           <button className="btn" type="submit" disabled={busy || !validName || !editor.content.trim() || (editor.mode === 'edit' && !dirty)}>{busy && !adapting ? 'Saving…' : editor.mode === 'new' ? 'Create migration' : 'Save changes'}</button>
         </div>
       </div>
