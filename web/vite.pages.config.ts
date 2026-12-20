@@ -23,6 +23,6 @@ export default defineConfig({
   build:{
     outDir:path('./pages-dist/'),
     emptyOutDir:true,
-    rollupOptions:{ input:{ home:path('./website/index.html') } },
+    rollupOptions:{ input:{ home:path('./website/index.html'), demo:path('./website/demo/index.html') } },
   },
 })
