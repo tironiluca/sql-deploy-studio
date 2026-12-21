@@ -1,3 +1,4 @@
+param([Parameter(Mandatory)][ValidateSet('IIS','Sql')][string]$Phase)
 $ErrorActionPreference = 'Stop'
 $os = Get-CimInstance Win32_OperatingSystem
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $os.ProductType -ne 3) {
@@ -23,20 +24,23 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments) {
     if ($process.ExitCode -notin 0,3010) { throw "Installer $(Split-Path -Leaf $Path) exited with $($process.ExitCode)." }
 }
 
+if ($Phase -eq 'IIS') {
+    & powershell.exe -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; $result = Install-WindowsFeature Web-Server,Web-Windows-Auth -IncludeManagementTools; if (-not $result.Success) { exit 1 }'
+    if ($LASTEXITCODE -ne 0) { throw 'IIS and Windows Authentication could not be installed.' }
+    $bundle = Download-MicrosoftInstaller 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/dotnet-hosting-10.0.16-win.exe' 'dotnet-hosting.exe'
+    Invoke-Installer $bundle @('/install','/quiet','/norestart','OPT_NO_X86=1')
+    Stop-Service WAS -Force
+    Start-Service W3SVC
+    $appcmd = Join-Path $env:SystemRoot 'System32/inetsrv/appcmd.exe'
+    $ancm = & $appcmd list config /section:system.webServer/globalModules | Select-String 'name="AspNetCoreModuleV2"'
+    if ($LASTEXITCODE -ne 0 -or -not $ancm) { throw 'The ASP.NET Core module was not registered in full IIS.' }
+    Write-Output 'Installed full IIS with Windows Authentication and the ASP.NET Core module.'
+    return
+}
+
 $sqlMedia = Download-MicrosoftInstaller 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' 'sql2022-express.exe'
 $setup = Join-Path $root 'sql-setup'
 Invoke-Installer $sqlMedia @('/q', ('/x:"{0}"' -f $setup))
-
-& powershell.exe -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; $result = Install-WindowsFeature Web-Server,Web-Windows-Auth -IncludeManagementTools; if (-not $result.Success) { exit 1 }'
-if ($LASTEXITCODE -ne 0) { throw 'IIS and Windows Authentication could not be installed.' }
-$bundle = Download-MicrosoftInstaller 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/dotnet-hosting-10.0.16-win.exe' 'dotnet-hosting.exe'
-Invoke-Installer $bundle @('/install','/quiet','/norestart','OPT_NO_X86=1')
-Stop-Service WAS -Force
-Start-Service W3SVC
-$appcmd = Join-Path $env:SystemRoot 'System32/inetsrv/appcmd.exe'
-$ancm = & $appcmd list config /section:system.webServer/globalModules | Select-String 'name="AspNetCoreModuleV2"'
-if ($LASTEXITCODE -ne 0 -or -not $ancm) { throw 'The ASP.NET Core module was not registered in full IIS.' }
-Write-Output 'Installed full IIS with Windows Authentication and the ASP.NET Core module.'
 
 $sysadmin = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $sqlInstances = @(

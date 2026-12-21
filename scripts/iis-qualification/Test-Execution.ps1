@@ -9,15 +9,10 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $root = Join-Path $env:RUNNER_TEMP 'iis-issue16'
 $evidence = Join-Path $root 'evidence'
 $publish = (Resolve-Path -LiteralPath $PublishPath).Path
-$fixture = Get-Content -LiteralPath (Join-Path $evidence 'fixture.json') -Raw | ConvertFrom-Json
-$endpoints = @($fixture.sqlInstances | ForEach-Object { "tcp:127.0.0.1,$($_.port)" })
-if ($endpoints.Count -ne 2 -or $endpoints[0] -eq $endpoints[1] -or @($fixture.sqlInstances | Where-Object transport -eq 'TCP').Count -ne 2) {
-    throw 'The provisioned fixture must have two distinct TCP instances.'
-}
 
 $pool = 'SqlDeployQualification'
 $site = 'SqlDeployQualification'
-$baseUri = 'http://localhost:43916'
+$baseUri = 'http://127.0.0.1:43916'
 $poolAccount = "IIS AppPool\$pool"
 $appcmd = Join-Path $env:SystemRoot 'System32/inetsrv/appcmd.exe'
 $env:PATH = (Join-Path $env:ProgramFiles 'dotnet') + ';' + $env:PATH
@@ -68,7 +63,9 @@ function Request([string]$Method, [string]$Path, $Body = $null, [int]$Expected =
         try {
             if ([int]$reply.StatusCode -ne $Expected) {
                 $route = $Path -replace '[a-fA-F0-9-]{36}','{id}'
-                throw "$Method $route returned $([int]$reply.StatusCode), expected $Expected."
+                $server = $reply.Headers.Server.ToString()
+                $title = [regex]::Match($reply.Content.ReadAsStringAsync().GetAwaiter().GetResult(), '<title>([\w .-]{1,90})</title>').Groups[1].Value
+                throw "$Method $route returned $([int]$reply.StatusCode), expected $Expected. Server=$server. $title"
             }
             $content = $reply.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($content -and $reply.Content.Headers.ContentType?.MediaType -eq 'application/json') {
@@ -237,13 +234,6 @@ try {
     Add-LocalGroupMember -Group $approverGroup -Member "$env:COMPUTERNAME\$reviewerName"
     $approverSid = (Get-LocalGroup -Name $approverGroup).SID.Value
 
-    foreach ($endpoint in $endpoints) {
-        $master = Open-Sql $endpoint
-        try {
-            Assert-Case ((Scalar $master "SELECT CONVERT(varchar(8), CONNECTIONPROPERTY('net_transport'))") -eq 'TCP') 'A fixture connection was not TCP.'
-            $null = Scalar $master "CREATE LOGIN [SqlDeployFixture] WITH PASSWORD = '$sqlPassword', CHECK_POLICY=ON;"
-        } finally { $master.Dispose() }
-    }
     Assert-Case ($site -notin @(Invoke-Iis @('list','site','/text:name'))) 'The fixture site already exists.'
     foreach ($section in 'anonymousAuthentication','windowsAuthentication') {
         $null = Invoke-Iis @('unlock','config',"/section:system.webServer/security/authentication/$section")
@@ -304,11 +294,23 @@ try {
         finally { $response.Dispose() }
     } finally { $anonymous.Dispose() }
     Write-Evidence 'host' ([ordered]@{
-        result='PASS'; commit=$env:GITHUB_SHA; operatingSystem=$fixture.operatingSystem
-        osBuild=$fixture.osBuild; iis='w3wp in-process'; appPoolIdentity='ApplicationPoolIdentity'
+        result='PASS'; commit=$env:GITHUB_SHA; operatingSystem=$os.Caption
+        osBuild=$os.BuildNumber; iis='w3wp in-process'; appPoolIdentity='ApplicationPoolIdentity'
         workerOwnerSidVerified=$true; anonymousStatus=401; distinctWindowsRoles=$true
-        sqlInstances=$fixture.sqlInstances
     })
+
+    & (Join-Path $PSScriptRoot 'Initialize-Fixture.ps1') -Phase Sql
+    $fixture = Get-Content -LiteralPath (Join-Path $evidence 'fixture.json') -Raw | ConvertFrom-Json
+    $endpoints = @($fixture.sqlInstances | ForEach-Object { "tcp:127.0.0.1,$($_.port)" })
+    Assert-Case ($endpoints.Count -eq 2 -and $endpoints[0] -ne $endpoints[1] -and
+        @($fixture.sqlInstances | Where-Object transport -eq 'TCP').Count -eq 2) 'The fixture requires two distinct TCP instances.'
+    foreach ($endpoint in $endpoints) {
+        $master = Open-Sql $endpoint
+        try {
+            Assert-Case ((Scalar $master "SELECT CONVERT(varchar(8), CONNECTIONPROPERTY('net_transport'))") -eq 'TCP') 'A fixture connection was not TCP.'
+            $null = Scalar $master "CREATE LOGIN [SqlDeployFixture] WITH PASSWORD = '$sqlPassword', CHECK_POLICY=ON;"
+        } finally { $master.Dispose() }
+    }
 
     Test-Controls 'Resume'
     Test-Controls 'Between'

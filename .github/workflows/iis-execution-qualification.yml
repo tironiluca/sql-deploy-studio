@@ -31,9 +31,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Provision disposable IIS and SQL Server
+      - name: Provision disposable full IIS
         shell: pwsh
-        run: ./scripts/iis-qualification/Initialize-Fixture.ps1
+        run: ./scripts/iis-qualification/Initialize-Fixture.ps1 -Phase IIS
       - name: Publish and run IIS qualification
         shell: pwsh
         run: |
