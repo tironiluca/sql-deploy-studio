@@ -523,19 +523,19 @@ created again. An index that depends on a column change requiring review, or
 would add a second clustered index, is emitted as a commented review step.
 
 An index that exists on both sides under one name but is defined differently (other
-key columns or sort directions, uniqueness or filter) is rebuilt in place with
-`CREATE INDEX ... WITH (DROP_EXISTING = ON)`, which replaces it in one statement
-inside a transaction. The key columns, uniqueness and filter come from the source.
-The catalog text carries nothing else, so the destination index's included columns
-(other than ones that became keys), fill factor, padding, duplicate-key,
-statistics and lock options and filegroup are read from it when the script runs and
-kept. An index that is partitioned, compressed or uses sequential-key optimisation
+key columns or sort directions, included columns, uniqueness or filter) is rebuilt in
+place with `CREATE INDEX ... WITH (DROP_EXISTING = ON)`, which replaces it in one
+statement inside a transaction. The key columns, `INCLUDE` columns, uniqueness and
+filter come from the source. The catalog text carries nothing else, so the
+destination index's fill factor, padding, duplicate-key, statistics and lock options
+and filegroup are read from it when the script runs and kept. An index that is partitioned, compressed or uses sequential-key optimisation
 stops the script with an explanation rather than being reset, and a build that fails
 (for example a new unique key that existing rows break, or a foreign key that
 needs the old index) rolls back and leaves the old index. A change between
 clustered and nonclustered, and columnstore, XML and spatial indexes, remain
-commented review steps. Included columns are not part of the catalog text, so a
-difference only in `INCLUDE` columns is not detected.
+commented review steps. Snapshots captured before included columns were recorded
+have no `INCLUDE` clause, so when only the destination index has included columns
+the rebuild is a commented review step rather than a removal of those columns.
 
 With `includeDrops`, the script removes destination-only rowstore indexes on
 selected tables, including filtered unique indexes. These drops run after planned

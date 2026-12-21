@@ -757,7 +757,9 @@ public sealed partial class SchemaCompareService
         // CHECK constraint marker below) so Normalize can strip trust state
         // without touching anything else in the definition.
         await using (var reader=await command.ExecuteReaderAsync(ct)) while(await reader.ReadAsync(ct)) Get(reader.GetString(0),reader.GetString(1)).ForeignKeys.Add($"CONSTRAINT [{Escape(reader.GetString(2))}] FOREIGN KEY {(reader.GetBoolean(7)?"NOT TRUSTED ":string.Empty)}{(reader.GetBoolean(10)?"DISABLED ":string.Empty)}({reader.GetString(8)}) REFERENCES [{Escape(reader.GetString(3))}].[{Escape(reader.GetString(4))}] ({reader.GetString(9)}) ON DELETE {reader.GetString(5).Replace("_"," ")} ON UPDATE {reader.GetString(6).Replace("_"," ")}{(reader.GetBoolean(11)?" NOT FOR REPLICATION":string.Empty)}");
-        command.CommandText = $@"SELECT s.name,t.name,i.name,i.type_desc,i.is_unique,i.filter_definition,STRING_AGG(QUOTENAME(c.name)+CASE WHEN ic.is_descending_key=1 THEN ' DESC' ELSE ' ASC' END,', ') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM {source} t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.indexes i ON i.object_id=t.object_id JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id AND ic.key_ordinal>0 JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE t.is_ms_shipped=0 AND i.is_primary_key=0 AND i.is_unique_constraint=0 AND i.name IS NOT NULL AND i.is_hypothetical=0 GROUP BY s.name,t.name,i.name,i.type_desc,i.is_unique,i.filter_definition;";
+        // Key columns in key order; included (non-key) columns in the order SQL Server keeps them, as SSMS scripts
+        // them. Each list is aggregated in its own scope. An index without key columns (columnstore) is left out.
+        command.CommandText = $@"SELECT s.name,t.name,i.name,i.type_desc,i.is_unique,i.filter_definition,keyed.names,included.names FROM {source} t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.indexes i ON i.object_id=t.object_id CROSS APPLY (SELECT STRING_AGG(CONVERT(nvarchar(max),QUOTENAME(c.name)+CASE WHEN ic.is_descending_key=1 THEN ' DESC' ELSE ' ASC' END),', ') WITHIN GROUP (ORDER BY ic.key_ordinal) names FROM sys.index_columns ic JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE ic.object_id=i.object_id AND ic.index_id=i.index_id AND ic.key_ordinal>0) keyed OUTER APPLY (SELECT STRING_AGG(CONVERT(nvarchar(max),QUOTENAME(c.name)),', ') WITHIN GROUP (ORDER BY ic.index_column_id) names FROM sys.index_columns ic JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE ic.object_id=i.object_id AND ic.index_id=i.index_id AND ic.is_included_column=1 AND ic.key_ordinal=0) included WHERE t.is_ms_shipped=0 AND i.is_primary_key=0 AND i.is_unique_constraint=0 AND i.name IS NOT NULL AND i.is_hypothetical=0 AND keyed.names IS NOT NULL;";
         await using (var reader = await command.ExecuteReaderAsync(ct)) while (await reader.ReadAsync(ct))
         {
             var name = $"[{Escape(reader.GetString(2))}]";
@@ -765,7 +767,8 @@ public sealed partial class SchemaCompareService
             var unique = reader.GetBoolean(4) ? "UNIQUE " : "";
             var filter = reader.IsDBNull(5) ? "" : $" WHERE {reader.GetString(5)}";
             var head = tableTypes ? $"INDEX {name} {unique}{kind}" : $"{unique}{kind} INDEX {name}";
-            Get(reader.GetString(0),reader.GetString(1)).Indexes.Add($"{head} ({reader.GetString(6)}){filter}");
+            var include = reader.IsDBNull(7) ? "" : $" INCLUDE ({reader.GetString(7)})";
+            Get(reader.GetString(0),reader.GetString(1)).Indexes.Add($"{head} ({reader.GetString(6)}){include}{filter}");
         }
         return tables;
     }

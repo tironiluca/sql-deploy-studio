@@ -36,7 +36,7 @@ internal sealed record SchemaStructure(int Version, IReadOnlyList<SchemaSnapshot
 
 internal static class SchemaPollingFiles
 {
-    public const string Exporter = "in-process-v2";
+    public const string Exporter = "in-process-v3";
     public static string ScopeFor(string? json) => json is null ? Scope : string.Join(",", SchemaPollingOptions.Read(json).ObjectTypes!.Order(StringComparer.Ordinal));
     public static string Scope => string.Join(",", SchemaCompareService.SupportedObjectTypes.Order(StringComparer.Ordinal));
     public static string FileName(string key) => ObjectFileName(key, ".");

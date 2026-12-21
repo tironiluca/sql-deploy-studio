@@ -24,6 +24,17 @@ public sealed class SchemaPollingScriptingTests
     }
 
     [Fact]
+    public void ExportedTableScriptsKeepIndexIncludedColumnsAndFilters()
+    {
+        var column = new SchemaSnapshotColumn("Id", "[Id] int NOT NULL");
+        var index = "NONCLUSTERED INDEX [IX_Example] ([Id] DESC) INCLUDE ([Text], [Other]) WHERE ([Id]>(0))";
+        var schema = new SchemaSnapshotObject("Table|dbo|Example", "dbo", "Example", "Table", "", "", [column], [], [], [], [index]);
+        var result = SchemaPollingScripting.Prepare(schema, new SchemaPollingOptions().Validate());
+        Assert.Contains("CREATE NONCLUSTERED INDEX [IX_Example] ON [dbo].[Example] ([Id] DESC) INCLUDE ([Text], [Other]) WHERE ([Id]>(0));", result.CreateScript);
+        Assert.Contains(index, result.Definition);
+    }
+
+    [Fact]
     public void OptionalMetadataRetainsNamesAndRestoresBracketedCollations()
     {
         var options = new SchemaPollingOptions(Comparison: SchemaPollingOptions.DefaultComparison with { IgnoreColumnCollation = false }, IgnoreDefaultConstraintNames: false).Validate();
