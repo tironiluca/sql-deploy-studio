@@ -32,8 +32,8 @@ function New-Secret {
 }
 
 function Invoke-Iis([string[]]$Arguments) {
-    $result = & $appcmd @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "IIS command failed ($($Arguments[0]) $($Arguments[1]))." }
+    $result = & $appcmd @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "IIS command failed ($($Arguments[0]) $($Arguments[1])): $($result -join ' ')" }
     $result
 }
 
@@ -244,7 +244,7 @@ try {
             $null = Scalar $master "CREATE LOGIN [SqlDeployFixture] WITH PASSWORD = '$sqlPassword', CHECK_POLICY=ON;"
         } finally { $master.Dispose() }
     }
-    Assert-Case ((Invoke-Iis @('list','site',"/name:$site",'/text:name')).Count -eq 0) 'The fixture site already exists.'
+    Assert-Case ($site -notin @(Invoke-Iis @('list','site','/text:name'))) 'The fixture site already exists.'
     foreach ($section in 'anonymousAuthentication','windowsAuthentication') {
         $null = Invoke-Iis @('unlock','config',"/section:system.webServer/security/authentication/$section")
     }
