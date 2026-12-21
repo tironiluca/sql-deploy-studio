@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using SqlDeploy.Api.Models;
 using SqlDeploy.Api.Services;
@@ -206,54 +207,79 @@ public sealed class ExecutionControlsTests
         Assert.Equal(1, await second.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='Quick'"));
     }
 
-    // Cancelling while a command is running cannot prove how it ended: the client
-    // sees a lost transaction, so the step is held for reconciliation even though
-    // the server rolled an atomic script back. Nothing may run on the database
-    // again until a person has reviewed it.
-    [SqlServerFact]
+    // The test connection holds the gate until the migration is cancelled. The
+    // migration takes a second lock after its DDL, in the same batch that waits
+    // on the gate. APPLOCK_TEST observes that checkpoint without server-wide DMV access.
+    [SqlServerTheory]
     [Trait("Qualification", "SqlServer")]
-    public async Task CancellingAnAtomicMigrationMidCommandLeavesNoChangesButHoldsTheDatabaseForReconciliation()
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task CancellingAnInFlightMigrationPreservesOnlyExternalEffectsAndRequiresReconciliation(
+        bool external, int expectedTableCount)
     {
         await using var database = await SqlDatabase.CreateAsync(Configured);
         using var folder = new TempFolder();
-        folder.Write("0001_slow.sql", "CREATE TABLE dbo.NeverCommitted(Id int); WAITFOR DELAY '00:00:20';");
+        const string createTable = "CREATE TABLE dbo.CancellationEffect(Id int);";
+        const string checkpoint = """
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource = N'SqlDeploy.Tests.CancellationStarted',
+                @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
+            IF @result < 0 THROW 51000, 'Could not signal the cancellation checkpoint.', 1;
+
+            EXEC sys.sp_getapplock @Resource = N'SqlDeploy.Tests.CancellationGate',
+                @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 30000;
+            THROW 51001, 'The SQL command reached the end of the cancellation gate.', 1;
+            """;
+        var ddl = external ? $"-- +migrate Transaction External\n{createTable}\nGO" : createTable;
+        folder.Write("0001_cancel.sql", $"{ddl}\n{checkpoint}");
+
+        await using var gate = new SqlConnection(database.ConnectionString);
+        await gate.OpenAsync();
+        await using var acquireGate = gate.CreateCommand();
+        acquireGate.CommandText = """
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource = N'SqlDeploy.Tests.CancellationGate',
+                @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
+            SELECT @result;
+            """;
+        Assert.Equal(0, Assert.IsType<int>(await acquireGate.ExecuteScalarAsync()));
+
+        await using var observeCheckpoint = gate.CreateCommand();
+        observeCheckpoint.CommandText = "SELECT APPLOCK_TEST('public', N'SqlDeploy.Tests.CancellationStarted', 'Exclusive', 'Session');";
         var states = new List<string>();
-        var observer = Observer(states);
         using var cancel = new CancellationTokenSource();
         var runner = new MigrationRunner(new SqlExecutor());
+        var migrations = new MigrationParser().Load(folder.Migrations);
+        var run = runner.RunUpAsync(database.ConnectionString, migrations, null, DryRunMode.None, "tester",
+            ct: cancel.Token, observer: Observer(states));
 
-        var run = runner.RunUpAsync(database.ConnectionString, new MigrationParser().Load(folder.Migrations), null, DryRunMode.None, "tester",
-            message => { if (message.StartsWith("Applying")) cancel.CancelAfter(1000); return Task.CompletedTask; }, null, cancel.Token, observer);
+        try
+        {
+            using var checkpointDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (Assert.IsType<int>(await observeCheckpoint.ExecuteScalarAsync(checkpointDeadline.Token)) != 0)
+            {
+                Assert.False(run.IsCompleted, "The migration ended before reaching the SQL checkpoint.");
+                await Task.Delay(TimeSpan.FromMilliseconds(50), checkpointDeadline.Token);
+            }
 
-        await Assert.ThrowsAsync<MigrationOutcomeUnknownException>(() => run);
+            Assert.False(run.IsCompleted, "The migration must still be running when cancelled.");
+            cancel.Cancel();
+            await Assert.ThrowsAsync<MigrationOutcomeUnknownException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            // Drain the run before disposing the database on assertion failure.
+            cancel.Cancel();
+            await ((Task)run).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
         Assert.Equal([StepStates.NeedsReconciliation], states);
-        Assert.Equal(0, await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='NeverCommitted'"));
+        Assert.Equal(expectedTableCount, await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='CancellationEffect'"));
         Assert.Equal(0, await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migrations"));
+        Assert.Equal(1, await database.ScalarAsync("SELECT COUNT(*) FROM dbo.__schema_migration_steps WHERE state='Running'"));
+
         var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.RunUpAsync(database.ConnectionString, [], null, DryRunMode.None, "tester"));
-        Assert.Contains("unresolved", blocked.Message);
-    }
-
-    [SqlServerFact]
-    [Trait("Qualification", "SqlServer")]
-    public async Task CancellingAnExternalMigrationMidCommandKeepsItsEarlierEffectsAndHoldsTheDatabaseForReconciliation()
-    {
-        await using var database = await SqlDatabase.CreateAsync(Configured);
-        using var folder = new TempFolder();
-        folder.Write("0001_external.sql", string.Join(Environment.NewLine, "-- +migrate Transaction External", "CREATE TABLE dbo.PartlyDone(Id int);", "GO", "WAITFOR DELAY '00:00:20';"));
-        var states = new List<string>();
-        var observer = Observer(states);
-        using var cancel = new CancellationTokenSource();
-        var runner = new MigrationRunner(new SqlExecutor());
-
-        var run = runner.RunUpAsync(database.ConnectionString, new MigrationParser().Load(folder.Migrations), null, DryRunMode.None, "tester",
-            message => { if (message.StartsWith("Applying")) cancel.CancelAfter(1500); return Task.CompletedTask; }, null, cancel.Token, observer);
-
-        await Assert.ThrowsAsync<MigrationOutcomeUnknownException>(() => run);
-        Assert.Equal([StepStates.NeedsReconciliation], states);
-        Assert.Equal(1, await database.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name='PartlyDone'"));
-        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.RunUpAsync(database.ConnectionString, [], null, DryRunMode.None, "tester"));
+            runner.RunUpAsync(database.ConnectionString, migrations, null, DryRunMode.None, "tester"));
         Assert.Contains("unresolved", blocked.Message);
     }
 
