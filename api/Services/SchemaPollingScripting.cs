@@ -29,11 +29,29 @@ internal static class SchemaPollingScripting
         }
         else
         {
+            // A table type's primary key, unique and check constraints and indexes follow its columns in the
+            // captured text and are not kept separately, so only the column definitions are replaced.
             static string Escape(string name) => name.Replace("]", "]]");
-            script = $"CREATE TYPE [{Escape(item.Schema)}].[{Escape(item.Name)}] AS TABLE (\n  {string.Join(",\n  ", columns.Select(column => column.Definition))}\n);";
-            definition = $"TABLE TYPE [{Escape(item.Schema)}].[{Escape(item.Name)}]\n  {string.Join("\n  ", columns.Select(column => column.Definition))}";
+            var name = $"[{Escape(item.Schema)}].[{Escape(item.Name)}]";
+            var original = item.Columns.Select(column => column.Definition).ToArray();
+            var rewritten = columns.Select(column => column.Definition).ToArray();
+            if (ReplaceColumns(item.CreateScript, $"CREATE TYPE {name} AS TABLE (\n  ", ",\n  ", "\n);", original, rewritten) is not { } replacedScript
+                || ReplaceColumns(item.Definition, $"TABLE TYPE {name}\n  ", ",\n  ", "", original, rewritten) is not { } replacedDefinition)
+                return item;
+            script = replacedScript; definition = replacedDefinition;
         }
         return item with { CreateScript = script, Definition = definition, Columns = columns };
+    }
+
+    // The captured text is the prefix, the column definitions, then any constraints and indexes, all joined by the
+    // separator, then the suffix. Text of another shape is not rewritten (null), so nothing in it can be lost.
+    private static string? ReplaceColumns(string text, string prefix, string separator, string suffix, string[] original, string[] rewritten)
+    {
+        var columns = prefix + string.Join(separator, original);
+        if (original.Length == 0 || !text.StartsWith(columns, StringComparison.Ordinal) || !text.EndsWith(suffix, StringComparison.Ordinal)) return null;
+        var rest = text[columns.Length..];
+        if (rest != suffix && !rest.StartsWith(separator, StringComparison.Ordinal)) return null;
+        return prefix + string.Join(separator, rewritten) + rest;
     }
 
     internal static string RewriteColumn(string sql, SchemaPollingOptions options)

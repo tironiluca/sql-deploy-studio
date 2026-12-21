@@ -28,9 +28,10 @@ public sealed class SchemaCompareIndexChangeTests
         Assert.DoesNotContain("-- Review the existing index", script);
         Assert.Contains("N'CREATE UNIQUE NONCLUSTERED INDEX [IX_T] ON [dbo].[T] ([A] ASC, [B] DESC, [D] ASC)'", script);
         Assert.Contains("DROP_EXISTING = ON", script);
+        // Included columns are part of the catalog text, so neither side has any and none are read at run time.
+        Assert.DoesNotContain("INCLUDE", script);
+        Assert.DoesNotContain("is_included_column", script);
         // What the catalog text does not carry is read from the destination index at run time and kept.
-        Assert.Contains("ISNULL(N' INCLUDE (' + included.names + N')', N'')", script);
-        Assert.Contains("c.name NOT IN (N'A', N'B', N'D')", script);
         Assert.Contains("FILLFACTOR", script); Assert.Contains("ALLOW_PAGE_LOCKS", script); Assert.Contains("QUOTENAME(ds.name)", script);
         // All of it is one transaction, and an index that cannot be rebuilt faithfully is refused rather than changed.
         Assert.Contains("BEGIN TRANSACTION;", script); Assert.Contains("ROLLBACK TRANSACTION", script);
@@ -44,6 +45,48 @@ public sealed class SchemaCompareIndexChangeTests
         Assert.Contains("N'CREATE NONCLUSTERED INDEX [IX_T] ON [dbo].[T] ([A] ASC)'", script);
         Assert.Contains("+ N' WHERE ([C] IS NOT NULL)'", script);
         Assert.DoesNotContain("CREATE UNIQUE", script);
+    }
+
+    [Theory]
+    [InlineData("NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C], [D])", "NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C])")]
+    [InlineData("NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C], [D])", "NONCLUSTERED INDEX [IX_T] ([A] ASC)")]
+    [InlineData("NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C], [D])", "NONCLUSTERED INDEX [IX_T] ([A] ASC, [B] ASC) INCLUDE ([D])")]
+    public void IncludedColumnsComeFromTheSource(string wanted, string current)
+    {
+        var script = Script(Table(Columns, wanted), Table(Columns, current));
+        Assert.DoesNotContain("-- Review the", script);
+        Assert.Contains("N'CREATE NONCLUSTERED INDEX [IX_T] ON [dbo].[T] ([A] ASC) INCLUDE ([C], [D])'", script);
+        Assert.Contains("DROP_EXISTING = ON", script);
+        Assert.DoesNotContain("is_included_column", script);
+    }
+
+    [Fact]
+    public void IncludedColumnsAndAFilterAreBothTakenFromTheSource()
+    {
+        var script = Script(Table(Columns, "UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C]) WHERE ([C] IS NOT NULL)"),
+            Table(Columns, "UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C])"));
+        Assert.Contains("N'CREATE UNIQUE NONCLUSTERED INDEX [IX_T] ON [dbo].[T] ([A] ASC) INCLUDE ([C])'", script);
+        Assert.Contains("+ N' WHERE ([C] IS NOT NULL)'", script);
+    }
+
+    [Theory]
+    [InlineData("NONCLUSTERED INDEX [IX_T] ([A] ASC)")]
+    [InlineData("NONCLUSTERED INDEX [IX_T] ([A] ASC, [B] ASC)")]
+    public void IncludedColumnsOnlyTheDestinationHasAreAReviewStep(string wanted)
+    {
+        // A snapshot captured before included columns were recorded cannot tell "none" from "not read".
+        var script = Script(Table(Columns, wanted), Table(Columns, "NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([C])"));
+        Assert.Contains("-- Review the included columns: the destination index has them and the source definition does not.", script);
+        Assert.DoesNotContain("DROP_EXISTING", script);
+    }
+
+    [Fact]
+    public void AnIndexIncludingAColumnThatNeedsAReviewIsNotChangedYet()
+    {
+        var wanted = Table([.. Columns, "[E] int NOT NULL"], "NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([E])");
+        var script = Script(wanted, Table(Columns, "NONCLUSTERED INDEX [IX_T] ([A] ASC)"));
+        Assert.Contains("-- Review column changes before changing this index.", script);
+        Assert.DoesNotContain("DROP_EXISTING", script);
     }
 
     [Fact]
@@ -77,6 +120,7 @@ public sealed class SchemaCompareIndexChangeTests
     [Theory]
     [InlineData("NONCLUSTERED INDEX [IX_Old] ([A] ASC)")]
     [InlineData("UNIQUE NONCLUSTERED INDEX [IX_Old] ([A] ASC, [B] ASC) WHERE ([B] IS NOT NULL)")]
+    [InlineData("NONCLUSTERED INDEX [IX_Old] ([A] ASC) INCLUDE ([C], [D]) WHERE ([C] IS NOT NULL)")]
     public void ADestinationOnlyRowstoreIndexProducesADropWhenEnabled(string index)
     {
         var source = Table(Columns);
@@ -145,7 +189,7 @@ public sealed class SchemaCompareIndexChangeTests
     // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and drops only its own uniquely named database.
     [SqlServerFact]
     [Trait("Qualification", "SqlServer")]
-    public async Task TheRebuiltIndexKeepsItsIncludesAndOptionsAndAFailedBuildLeavesTheOldOne()
+    public async Task TheRebuiltIndexTakesTheSourceIncludesKeepsItsOptionsAndAFailedBuildLeavesTheOldOne()
     {
         var configured = SqlServerQualification.Connection;
         var builder = new SqlConnectionStringBuilder(configured) { InitialCatalog = "master", Pooling = false };
@@ -169,15 +213,18 @@ public sealed class SchemaCompareIndexChangeTests
             var destination = await SchemaCompareService.CaptureSchemaAsync(builder.ConnectionString, ["Table"]);
             var current = destination["Table|dbo|T"];
             Assert.Equal("IX_Old:N(D)[]; IX_T:U(A,B)[C]", await Scalar(connection, Indexes()));
+            // The capture records included columns, so the table's Git export and comparisons see them.
+            Assert.Contains("UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC, [B] ASC) INCLUDE ([C])", current.Indexes!);
+            Assert.Contains("CREATE UNIQUE NONCLUSTERED INDEX [IX_T] ON [dbo].[T] ([A] ASC, [B] ASC) INCLUDE ([C]);", current.CreateScript);
 
-            // The source wants the unique index on (A, B, D) and still has IX_Old as it is.
-            var wanted = current with { Indexes = ["UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC, [B] ASC, [D] ASC)", "NONCLUSTERED INDEX [IX_Old] ([D] ASC)"] };
+            // The source wants the unique index on (A, B, C) including D, and still has IX_Old as it is.
+            var wanted = current with { Indexes = ["UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC, [B] ASC, [C] ASC) INCLUDE ([D])", "NONCLUSTERED INDEX [IX_Old] ([D] ASC)"] };
             var source = new Dictionary<string, SchemaSnapshotObject> { [wanted.Key] = wanted };
             var script = SchemaCompareService.BuildUpdateScript(source, destination, null, false, Strict);
             foreach (var batch in SqlBatchSplitter.Split(script)) await Run(connection, batch);
 
-            // Key columns from the source; the included column, fill factor, padding and lock setting are the destination's.
-            Assert.Equal("IX_Old:N(D)[]; IX_T:U(A,B,D)[C]", await Scalar(connection, Indexes()));
+            // Key and included columns from the source; fill factor, padding and lock setting are the destination's.
+            Assert.Equal("IX_Old:N(D)[]; IX_T:U(A,B,C)[D]", await Scalar(connection, Indexes()));
             Assert.Equal("70", await Scalar(connection, "SELECT fill_factor FROM sys.indexes WHERE name = 'IX_T';"));
             Assert.Equal("1", await Scalar(connection, "SELECT CONVERT(int, is_padded) FROM sys.indexes WHERE name = 'IX_T';"));
             Assert.Equal("0", await Scalar(connection, "SELECT CONVERT(int, allow_page_locks) FROM sys.indexes WHERE name = 'IX_T';"));
@@ -186,7 +233,7 @@ public sealed class SchemaCompareIndexChangeTests
 
             // A unique key that existing rows break (rows 1 and 2 share A = 1): the build fails and the previous index is still there.
             var before = await Scalar(connection, Indexes());
-            var duplicates = current with { Indexes = ["UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC)"] };
+            var duplicates = current with { Indexes = ["UNIQUE NONCLUSTERED INDEX [IX_T] ([A] ASC) INCLUDE ([D])"] };
             var narrow = SchemaCompareService.BuildUpdateScript(new Dictionary<string, SchemaSnapshotObject> { [duplicates.Key] = duplicates },
                 await SchemaCompareService.CaptureSchemaAsync(builder.ConnectionString, ["Table"]), null, false, Strict);
             await Assert.ThrowsAsync<SqlException>(async () => { foreach (var batch in SqlBatchSplitter.Split(narrow)) await Run(connection, batch); });
