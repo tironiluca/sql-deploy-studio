@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: iis-execution-qualification-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   windows-server:
@@ -35,7 +35,6 @@ jobs:
         shell: pwsh
         run: ./scripts/iis-qualification/Initialize-Fixture.ps1
       - name: Publish and run IIS qualification
-        if: ${{ hashFiles('scripts/iis-qualification/Test-Execution.ps1') != '' }}
         shell: pwsh
         run: |
           Push-Location web
