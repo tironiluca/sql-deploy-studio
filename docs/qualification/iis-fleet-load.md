@@ -119,8 +119,5 @@ engine's UTC timestamps. The IIS Express process stopped, 24 target databases
 were dropped, and both LocalDB instances were removed.
 
 This burst exercised contention and output limits with synthetic targets.
-Repeat it under the intended Windows Server IIS app-pool identity with
-representative networked SQL Servers, target count, release workload, and
-approval rate. Collect the same timing and receipt evidence alongside queue
-and SQL Server load measurements for that environment. [P1 execution recovery
-checklist](p1.md#16--execution-recovery-and-limits)
+The follow-up run used full Windows Server IIS, `ApplicationPoolIdentity`,
+and two TCP SQL Server Express instances. [Windows Server IIS results](iis-windows-server-results.md)

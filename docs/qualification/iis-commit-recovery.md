@@ -119,7 +119,5 @@ the termination request through polling. Both cases kept exactly one attempt
 and rejected a fresh Apply plan until reconciliation. The worker processes
 stopped and both databases and the LocalDB instance were removed.
 
-Repeat both cases on the intended Windows Server IIS host with its app-pool
-identity and a representative networked SQL Server. Bounded output and
-representative fleet queue and slot limits also remain open. See the
-[P1 execution recovery checklist](p1.md#16--execution-recovery-and-limits).
+Both process-termination cases were repeated on a full Windows Server IIS
+worker with SQL Server over TCP. [Windows Server IIS results](iis-windows-server-results.md)

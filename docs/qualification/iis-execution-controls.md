@@ -70,4 +70,6 @@ All three cases passed on app commit `adc75e1` using Windows build 26300, IIS Ex
 
 Both cancellation cases rejected a new Apply plan with HTTP 400 for unresolved execution history. The observed times include HTTP and polling latency and describe individual runs. The validation process was stopped, its synthetic databases were dropped, and the disposable LocalDB instance was deleted.
 
-Full Windows Server IIS with the intended app-pool identity and networked SQL Server remains pending. Repeat the three controls there with the intended reviewer roles, then collect evidence for bounded output, hard process termination around commit, and representative queue and slot limits. See the [P1 execution recovery checklist](p1.md#16--execution-recovery-and-limits).
+The follow-up run repeated the three controls on full Windows Server IIS
+under `ApplicationPoolIdentity` with separate Windows requester and reviewer
+accounts and TCP SQL Server connections. [Windows Server IIS results](iis-windows-server-results.md)
