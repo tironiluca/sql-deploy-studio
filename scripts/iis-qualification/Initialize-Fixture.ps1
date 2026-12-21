@@ -45,7 +45,7 @@ $sqlInstances = @(
 )
 $evidence = foreach ($instance in $sqlInstances) {
     $name = $instance.Name
-    Write-Output "Installing fixture instance $name."
+    Write-Host "Installing fixture instance $name."
     Invoke-Installer (Join-Path $setup 'setup.exe') @(
         '/Q', '/ACTION=Install', '/FEATURES=SQLEngine', "/INSTANCENAME=$name",
         ('/SQLSYSADMINACCOUNTS="{0}"' -f $sysadmin), '/SQLSVCSTARTUPTYPE=Automatic',
