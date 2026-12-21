@@ -104,8 +104,10 @@ By default, exports omit column `COLLATE` clauses and `DEFAULT` constraint
 names, retaining the default expressions. Clear **Ignore COLLATE clauses** or
 **Omit DEFAULT constraint names** to include that metadata. Included collations
 use bracketed identifiers. Computed expressions and programmable SQL retain
-their authored collations. Compare, snapshots, and database clones still
-retain complete catalog metadata.
+their authored collations. These options change only column definitions: table
+and table-type exports keep their primary key, unique and check constraints and
+indexes, including `INCLUDE` columns and filters. Compare, snapshots, and
+database clones still retain complete catalog metadata.
 
 The other ignore rules affect change detection. An ignored-only edit keeps the
 previous Git SQL and manifest and produces no commit; scripts retain their

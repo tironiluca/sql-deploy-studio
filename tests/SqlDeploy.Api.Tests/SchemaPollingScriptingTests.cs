@@ -1,6 +1,7 @@
 using SqlDeploy.Api.Models;
 using SqlDeploy.Api.Services;
 using Xunit;
+using SqlDatabase = SqlDeploy.Api.Tests.MigrationIntegritySqlTests.Database;
 
 namespace SqlDeploy.Api.Tests;
 
@@ -32,6 +33,62 @@ public sealed class SchemaPollingScriptingTests
         var result = SchemaPollingScripting.Prepare(schema, new SchemaPollingOptions().Validate());
         Assert.Contains("CREATE NONCLUSTERED INDEX [IX_Example] ON [dbo].[Example] ([Id] DESC) INCLUDE ([Text], [Other]) WHERE ([Id]>(0));", result.CreateScript);
         Assert.Contains(index, result.Definition);
+    }
+
+    [Fact]
+    public void TableTypeExportsKeepKeysChecksAndIndexesAfterRewrittenColumns()
+    {
+        var id = new SchemaSnapshotColumn("Id", "[Id] int NOT NULL");
+        var code = new SchemaSnapshotColumn("Code", "[Code] nvarchar(10) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL DEFAULT (N'x')");
+        string[] rest = ["PRIMARY KEY CLUSTERED ([Id] ASC)", "CHECK ([Id]>(0))", "INDEX [IX_Code] NONCLUSTERED ([Code] ASC) INCLUDE ([Id])"];
+        var body = string.Join(",\n  ", new[] { id.Definition, code.Definition }.Concat(rest));
+        var schema = new SchemaSnapshotObject("TableType|dbo|Rows", "dbo", "Rows", "TableType", $"TABLE TYPE [dbo].[Rows]\n  {body}", $"CREATE TYPE [dbo].[Rows] AS TABLE (\n  {body}\n);", [id, code]);
+
+        var result = SchemaPollingScripting.Prepare(schema, new SchemaPollingOptions().Validate());
+
+        var expected = string.Join(",\n  ", new[] { id.Definition, "[Code] nvarchar(10) NOT NULL DEFAULT (N'x')" }.Concat(rest));
+        Assert.Equal($"CREATE TYPE [dbo].[Rows] AS TABLE (\n  {expected}\n);", result.CreateScript);
+        Assert.Equal($"TABLE TYPE [dbo].[Rows]\n  {expected}", result.Definition);
+        Assert.Equal("[Code] nvarchar(10) NOT NULL DEFAULT (N'x')", result.Columns![1].Definition);
+    }
+
+    [Fact]
+    public void ATableTypeScriptOfAnotherShapeIsExportedAsCaptured()
+    {
+        var column = new SchemaSnapshotColumn("Code", "[Code] nvarchar(10) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL");
+        var script = "CREATE TYPE [dbo].[Rows] AS TABLE ([Code] nvarchar(10) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL PRIMARY KEY);";
+        var schema = new SchemaSnapshotObject("TableType|dbo|Rows", "dbo", "Rows", "TableType", script, script, [column]);
+        Assert.Same(schema, SchemaPollingScripting.Prepare(schema, new SchemaPollingOptions().Validate()));
+    }
+
+    // Opt in with SQLDEPLOY_TEST_SQL_CONNECTION. Creates and drops only its own uniquely named database.
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
+    public async Task ACapturedTableTypeExportsAndRecreatesWithItsConstraintsAndIndexes()
+    {
+        await using var database = await SqlDatabase.CreateAsync(SqlServerQualification.Connection);
+        await database.ExecuteAsync("""
+            CREATE TYPE dbo.Rows AS TABLE (
+                Id int NOT NULL PRIMARY KEY,
+                Code nvarchar(10) COLLATE Latin1_General_CI_AS NOT NULL DEFAULT (N'x'),
+                Qty int NULL CHECK (Qty > 0),
+                UNIQUE (Code),
+                INDEX IX_Qty NONCLUSTERED (Qty DESC) INCLUDE (Code));
+            """);
+        var captured = (await SchemaCompareService.CaptureSchemaAsync(database.ConnectionString, ["TableType"]))["TableType|dbo|Rows"];
+
+        var exported = SchemaPollingScripting.Prepare(captured, new SchemaPollingOptions().Validate());
+
+        Assert.DoesNotContain("COLLATE", exported.CreateScript);
+        Assert.Contains("PRIMARY KEY CLUSTERED ([Id] ASC)", exported.CreateScript);
+        Assert.Contains("UNIQUE NONCLUSTERED ([Code] ASC)", exported.CreateScript);
+        Assert.Contains("CHECK ([Qty]>(0))", exported.CreateScript);
+        Assert.Contains("INDEX [IX_Qty] NONCLUSTERED ([Qty] DESC) INCLUDE ([Code])", exported.CreateScript);
+        // The exported script is valid T-SQL and recreates the same type.
+        await database.ExecuteAsync("DROP TYPE dbo.Rows;");
+        await database.ExecuteAsync(exported.CreateScript);
+        var recreated = (await SchemaCompareService.CaptureSchemaAsync(database.ConnectionString, ["TableType"]))["TableType|dbo|Rows"];
+        Assert.Equal(exported.CreateScript, SchemaPollingScripting.Prepare(recreated, new SchemaPollingOptions().Validate()).CreateScript);
     }
 
     [Fact]
