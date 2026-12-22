@@ -1,0 +1,60 @@
+name: IIS execution qualification
+
+on:
+  push:
+    branches: [codex/issue-16-intended-iis]
+    paths:
+      - '.github/workflows/iis-execution-qualification.yml'
+      - 'scripts/iis-qualification/**'
+      - 'api/**'
+      - 'web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iis-execution-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-server:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Provision disposable full IIS
+        shell: pwsh
+        run: ./scripts/iis-qualification/Initialize-Fixture.ps1 -Phase IIS
+      - name: Publish and run IIS qualification
+        shell: pwsh
+        run: |
+          Push-Location web
+          try {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Path api/wwwroot | Out-Null
+          Copy-Item web/dist/* api/wwwroot -Recurse
+          $publish = Join-Path $env:RUNNER_TEMP 'iis-issue16/publish'
+          dotnet publish api/SqlDeploy.Api.csproj -c Release -o $publish --no-self-contained -p:UseAppHost=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/iis-qualification/Test-Execution.ps1 -PublishPath $publish
+      - name: Upload redacted qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iis-execution-qualification
+          path: ${{ runner.temp }}/iis-issue16/evidence/*.json
+          if-no-files-found: warn
+          retention-days: 14
