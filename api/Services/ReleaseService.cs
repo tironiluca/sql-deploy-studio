@@ -49,7 +49,7 @@ public static class ReleaseService
                 || a.Sql is null || a.Sql.Length > 20000 || !ReadOnlySqlGuard.TryValidate(a.Sql, out _)))
             throw new InvalidOperationException("Release assertions must be unique, bounded read-only scalar or zero-row checks.");
         foreach(var assertion in assertions.Where(a=>a.Kind=="Scalar")) {
-            try { ValidationGateService.ExpectedValue(assertion); }
+            try { ValidationGateService.ValidateExpected(assertion); }
             catch(Exception ex) when(ex is FormatException or OverflowException or InvalidOperationException) {
                 throw new InvalidOperationException($"Assertion {assertion.Id} has an invalid {assertion.Type} expectation.");
             }

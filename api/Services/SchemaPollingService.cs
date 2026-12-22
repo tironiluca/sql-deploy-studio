@@ -134,7 +134,7 @@ public sealed class SchemaPollingWorker : BackgroundService
         var connection = crypto.Decrypt(target.EncryptedConnectionString);
         var types = SchemaPollingOptions.Read(task.OptionsJson).ObjectTypes;
         var objects = target.Engine == DatabaseEngines.SqlServer
-            ? await SchemaCompareService.CaptureSchemaAsync(connection, types, ct)
+            ? await SchemaCompareService.CaptureEverythingAsync(connection, types, ct)
             : await NativeSchema.CaptureAsync(target.Engine, connection, types, ct);
         return objects.Values.ToArray();
     }
@@ -678,7 +678,9 @@ public sealed class SchemaPollingWorker : BackgroundService
 
     internal static bool RetryableCapture(Exception exception) => exception is TimeoutException
         || exception is Microsoft.Data.SqlClient.SqlException sql && sql.Errors.Cast<Microsoft.Data.SqlClient.SqlError>().Any(error =>
-            new[] { -2, 53, 64, 121, 233, 258, 1205, 10053, 10054, 10060, 10928, 10929, 40197, 40501, 40613, 49918, 49919, 49920 }.Contains(error.Number));
+            new[] { -2, 53, 64, 121, 233, 258, 596, 1205, 10053, 10054, 10060, 10061, 10928, 10929, 40197, 40501, 40613, 49918, 49919, 49920 }.Contains(error.Number)
+            // Outside Windows the driver reports a refused or broken connection without a number. A rejected certificate has one.
+            || error is { Number: 0, Class: >= 20 });
 
     private static async Task<SchemaPollingTask> CaptureTaskAsync(AppDbContext db, SchemaPollingRun run, CancellationToken ct)
     {
@@ -981,9 +983,16 @@ internal static class GitProcess
     {
         // Injected via env, never argv or disk, so the token never appears in
         // a process listing or a checked-out git config file.
-        ["GIT_CONFIG_COUNT"] = "1",
+        ["GIT_CONFIG_COUNT"] = "3",
         ["GIT_CONFIG_KEY_0"] = "http.extraHeader",
         ["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + personalAccessToken)),
+        // After a redirect Git sends this header to the new host as well, so a
+        // repository that moved must be configured with its new URL.
+        ["GIT_CONFIG_KEY_1"] = "http.followRedirects",
+        ["GIT_CONFIG_VALUE_1"] = "false",
+        // Only this token identifies the application, never one stored on the host.
+        ["GIT_CONFIG_KEY_2"] = "credential.helper",
+        ["GIT_CONFIG_VALUE_2"] = "",
     };
 
     public static async Task<(int ExitCode, string Output)> RunAsync(string? gitExecutable, string workingDirectory, string[] args, IDictionary<string, string?> env, CancellationToken ct, int allowExitCode = 0, string? standardInput = null)

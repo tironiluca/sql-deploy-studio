@@ -1,7 +1,6 @@
 import type { QueryParameter } from '../api'
 import { useRef } from 'react'
-
-const types = ['Int', 'BigInt', 'Decimal', 'Bit', 'NVarChar', 'UniqueIdentifier', 'DateTime2']
+import { parameterExample, parameterTypes } from '../sql/parameterTypes'
 
 export default function QueryParameters({definitions, values, onDefinitions, onValues, disabled = false}:{
   definitions:QueryParameter[], values:Record<string,string|null>, onDefinitions:(definitions:QueryParameter[])=>void,
@@ -18,10 +17,10 @@ export default function QueryParameters({definitions, values, onDefinitions, onV
       {definitions.map((definition,index)=>{const value=Object.prototype.hasOwnProperty.call(values,definition.name)?values[definition.name]:undefined;return <fieldset key={index} className="query-parameter-row" disabled={disabled}>
         <legend>Parameter {index+1}</legend>
         <label>Name<input className="input" aria-label={`Parameter ${index+1} name`} maxLength={128} value={definition.name} onChange={e=>change(index,{name:e.target.value})}/></label>
-        <label>Type<select className="select" aria-label={`Parameter ${index+1} type`} value={definition.type} onChange={e=>change(index,{type:e.target.value})} disabled={definition.identifier}>{types.map(type=><option key={type}>{type}</option>)}</select></label>
+        <label>Type<select className="select" aria-label={`Parameter ${index+1} type`} value={definition.type} onChange={e=>change(index,{type:e.target.value})} disabled={definition.identifier}>{parameterTypes.map(type=><option key={type}>{type}</option>)}</select></label>
         <label><input type="checkbox" checked={definition.identifier} onChange={e=>change(index,{identifier:e.target.checked,...(e.target.checked ? {type:'NVarChar',required:true}:{})})}/>Identifier</label>
         <label><input type="checkbox" checked={definition.required} disabled={definition.identifier} onChange={e=>change(index,{required:e.target.checked})}/>Required</label>
-        <label>Value<input className="input" aria-label={`Value for ${definition.name || `parameter ${index+1}`}`} maxLength={definition.identifier?128:4000} disabled={value===null || (!definition.required && value===undefined)} value={value ?? ''} onChange={e=>onValues({...values,[definition.name]:e.target.value})}/></label>
+        <label>Value<input className="input" aria-label={`Value for ${definition.name || `parameter ${index+1}`}`} maxLength={definition.identifier?128:4000} placeholder={parameterExample(definition.type)} disabled={value===null || (!definition.required && value===undefined)} value={value ?? ''} onChange={e=>onValues({...values,[definition.name]:e.target.value})}/></label>
         {!definition.required && !definition.identifier && <label><input type="checkbox" checked={value===null || value===undefined} onChange={e=>onValues({...values,[definition.name]:e.target.checked?null:''})}/>Use NULL</label>}
         <button className="btn nav-button" onClick={()=>{onDefinitions(definitions.filter((_,i)=>i!==index));const next={...values};delete next[definition.name];onValues(next)}} aria-label={`Remove parameter ${index+1}`}>Remove</button>
       </fieldset>})}

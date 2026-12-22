@@ -260,6 +260,8 @@ namespace SqlDeploy.Api.Controllers {
           tested.LastSuccessfulTestAtUtc = DateTime.UtcNow; await _db.SaveChangesAsync();
         }
         return Ok(new { succeeded = true, server = connection.DataSource, database = connection.Database });
+      // An expired, disabled or incompatible credential was never tried, so the endpoint is not to blame.
+      } catch (UnauthorizedAccessException) { throw;
       } catch { return BadRequest(new { message = "Connection test failed. Check the endpoint, credentials, network, and database permissions." }); }
     }
   }

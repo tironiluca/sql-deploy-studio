@@ -1,3 +1,4 @@
+using Dapper;
 using System.Data;
 using System.Globalization;
 using System.Text;
@@ -40,6 +41,20 @@ public sealed partial class SchemaCompareService
     // result is the same serializable model either way.
     public static async Task<IReadOnlyDictionary<string, SchemaSnapshotObject>> CaptureSchemaAsync(string connectionString, IEnumerable<string>? objectTypes, CancellationToken ct = default)
         => await ReadSchemaAsync(connectionString, ResolveTypes(objectTypes), ct);
+
+    // SQL Server leaves objects out of the catalog, without an error, when a login may not see their definition.
+    internal static async Task<bool> SeesEveryDefinitionAsync(SqlConnection connection, CancellationToken ct)
+        => await connection.ExecuteScalarAsync<int?>(new CommandDefinition("SELECT HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION')", commandTimeout: 30, cancellationToken: ct)) == 1;
+
+    // For readers that treat a missing object as a dropped one.
+    internal static async Task<IReadOnlyDictionary<string, SchemaSnapshotObject>> CaptureEverythingAsync(string connectionString, IEnumerable<string>? objectTypes, CancellationToken ct)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        if (!await SeesEveryDefinitionAsync(connection, ct))
+            throw new InvalidOperationException("The SQL login cannot see every object in this database. Grant it VIEW DEFINITION on the database, so that hidden objects are not recorded as dropped.");
+        return await CaptureSchemaAsync(connection, ResolveTypes(objectTypes), ct);
+    }
 
     public async Task<IReadOnlyList<SchemaObjectView>> CompareAsync(string sourceConnectionString, string destinationConnectionString, IEnumerable<string>? objectTypes, SchemaCompareOptions? suppliedOptions)
     {

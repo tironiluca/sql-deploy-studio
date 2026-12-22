@@ -40,6 +40,48 @@ public sealed class QueryParameterTests
         Assert.Equal(Enum.Parse<SqlDbType>(type), TypedSqlParameters.Create(Assert.Single(values)).SqlDbType);
     }
 
+    // Without SQL Server: a value is refused unless it can be used exactly as entered.
+    [Theory]
+    [InlineData("Decimal", "1,5", null)]
+    [InlineData("Decimal", "1,234.5", null)]
+    [InlineData("Decimal", "5-", null)]
+    [InlineData("Decimal", "1.2345678901234567890123456789012", null)]
+    [InlineData("Decimal", "79228162514264337593543950336", null)]
+    [InlineData("Decimal", " -0012.500 ", "-12.500")]
+    [InlineData("Decimal", "0.0000000000000000000000000000000", "0.0000000000000000000000000000")]
+    [InlineData("Decimal", ".5", "0.5")]
+    [InlineData("DateTime2", "03/04/2026", null)]
+    [InlineData("DateTime2", "12:30", null)]
+    [InlineData("DateTime2", "October 2026", null)]
+    [InlineData("DateTime2", "2026-10-19T12:00:00+02:00", null)]
+    [InlineData("DateTime2", "2026-10-19Z", null)]
+    [InlineData("DateTime2", "2026-10-19T12:00:00.12345678", null)]
+    [InlineData("DateTime2", "2026-10-19 12:00:00.1234567", "2026-10-19T12:00:00.1234567")]
+    [InlineData("DateTime2", "2026-10-19T12:00Z", "2026-10-19T12:00:00.0000000Z")]
+    public void AmbiguousNumbersAndDatesAreRefusedInsteadOfGuessed(string type, string value, string? expected)
+    {
+        var bind = () => TypedSqlParameters.Create(Assert.Single(QuerySqlParameters.Bind("SELECT @value", [new("value", type)], new() { ["value"] = Json(value) }).Values)).Value;
+        if (expected is null) Assert.Contains("for example", Assert.Throws<InvalidOperationException>(bind).Message);
+        else Assert.Equal(expected, bind() is DateTime date ? date.ToString("O") : ((decimal)bind()).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // A deployment applied before the stricter rule must still be able to run its Down script and checks.
+    [Fact]
+    public void ValuesFrozenEarlierKeepTheirMeaningAndCannotBeEnteredAgain()
+    {
+        foreach (var (type, value, meaning) in new (string, string, object)[] { ("Decimal", "1,5", 15m), ("DateTime2", "03/04/2026", new DateTime(2026, 3, 4)) })
+        {
+            Assert.Equal(meaning, TypedSqlParameters.Create(new("value", type, Json(value))).Value);
+            var assertion = new ReleaseAssertion("a", "Post", "SELECT 1", "Scalar", type, Expected: value);
+            Assert.Equal("Passed", ValidationGateService.CompareScalar(meaning, assertion).Status);
+            Assert.Throws<FormatException>(() => ValidationGateService.ValidateExpected(assertion));
+            Assert.Throws<InvalidOperationException>(() => TypedSqlParameters.Bind([new("value", type)], new() { ["value"] = Json(value) }));
+            CreateCloneJobRequest Clone(string filter) => new(Guid.NewGuid(), Guid.NewGuid(), [new("dbo", "T")], [new("dbo", "T", "C", "Equal", type, Json(filter))], [], DateTime.UtcNow.AddDays(1), true);
+            CloneCopyRules.Validate(Clone(type == "Decimal" ? "1.5" : "2026-03-04"));
+            Assert.Throws<InvalidOperationException>(() => CloneCopyRules.Validate(Clone(value)));
+        }
+    }
+
     [Theory]
     [InlineData("SELECT {{missing}}")]
     [InlineData("SELECT {{bad")]

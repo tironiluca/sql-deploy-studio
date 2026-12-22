@@ -151,6 +151,18 @@ policy plus workspace connection-management and query permissions. Personal
 credentials remain personal; project service credentials follow project roles.
 Use a PAT limited to Code (Read & Write) for the intended repository.
 
+On SQL Server, the login needs `VIEW DEFINITION` on the database. SQL Server leaves
+out objects that a login may not see, without an error, and an incomplete capture
+would be recorded as dropped objects. A capture without this permission therefore
+fails and commits nothing. The check covers the database permission: an explicit
+`DENY VIEW DEFINITION` on a single object still hides that object. MySQL also hides
+objects without an error and has no such check, so give that account privileges on
+the whole database.
+
+Git does not follow redirects, because it would send the token to the other host. If
+a repository was renamed or moved, save the task with its new URL and a credential
+for that URL.
+
 ## API
 
 All endpoints require Windows authentication and the configured administrator
@@ -215,8 +227,9 @@ starting process leaves runs that another process still owns alone.
 Transient database reads enter `CaptureRetry`, with backoff of 15 then 30
 seconds (checked by the minute worker) and at most three capture attempts by
 default. `SchemaPolling:MaxCaptureAttempts` accepts 1 through 10. Timeouts,
-deadlocks, transient network errors, and known temporary SQL service failures
-retry; login, permission, invalid metadata, and other permanent errors fail.
+deadlocks, refused or broken connections, and known temporary SQL service failures
+retry. A wrong password, a missing or offline database, an untrusted certificate, a
+missing permission, invalid metadata, and other permanent errors fail at once.
 One retrying capture excludes overlapping captures for that task. Failed reads
 never create a Git commit. Exhausted or permanently failed reads remain `Failed`.
 

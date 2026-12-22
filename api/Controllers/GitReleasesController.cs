@@ -9,7 +9,7 @@ using SqlDeploy.Api.Services;
 namespace SqlDeploy.Api.Controllers;
 
 [ApiController,Route("api/git-releases")]
-public sealed class GitReleasesController(AppDbContext db,CryptoService crypto,MigrationParser parser,IWebHostEnvironment environment,IConfiguration configuration,IDbContextFactory<AppDbContext> factory) : ControllerBase
+public sealed class GitReleasesController(AppDbContext db,CryptoService crypto,MigrationParser parser,IWebHostEnvironment environment,IConfiguration configuration,IDbContextFactory<AppDbContext> factory,IHttpClientFactory clients) : ControllerBase
 {
     private readonly GitReleaseService git=new(configuration);
     private async Task Recheck(Guid credentialId,string revision,WorkspacePermission permission) {
@@ -91,15 +91,15 @@ public sealed class GitReleasesController(AppDbContext db,CryptoService crypto,M
             var token=crypto.Decrypt(credential.EncryptedSecret);
             var commit=await git.PublishBranchAsync(delivery.RepositoryUrl,delivery.BaseCommit,delivery.ReviewBranch,files,delivery.Title+"\n\nSQL-Deploy-Delivery: "+delivery.Id,delivery.CreatedAtUtc,token,timeout.Token,expectedTargetBranch:delivery.TargetBranch,beforePush:()=>Recheck(credential.Id,credential.Revision,WorkspacePermission.Deploy|WorkspacePermission.ManageConnections));
             await Recheck(credential.Id,credential.Revision,WorkspacePermission.Deploy|WorkspacePermission.ManageConnections);
-            using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(60)};
+            using var http=clients.CreateClient(GitReleaseService.HttpClientName);
             var url=await GitReleaseService.OpenPullRequestAsync(http,delivery.RepositoryUrl,delivery.ReviewBranch,delivery.TargetBranch,delivery.Title,token,timeout.Token);
             if(await db.GitDeliveries.Where(d=>d.Id==id && d.ClaimId==claim).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.Status,"Published").SetProperty(d=>d.CommitSha,commit).SetProperty(d=>d.PullRequestUrl,url).SetProperty(d=>d.UpdatedAtUtc,DateTime.UtcNow))!=1)throw new InvalidOperationException("The delivery claim changed. Inspect the recorded branch and PR before retrying.");
             db.AuditEvents.Add(new(){ActorUserId=db.ActorUserId,Action="PublishGitReviewBranch",ResourceType="GitDelivery",ResourceId=id.ToString()});await db.SaveChangesAsync();
             delivery.Status="Published";delivery.CommitSha=commit;delivery.PullRequestUrl=url;return Ok(View(delivery));
-        }catch(UnauthorizedAccessException) {
-            await db.GitDeliveries.Where(d=>d.Id==id && d.ClaimId==claim).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.Status,"RetryRequired").SetProperty(d=>d.UpdatedAtUtc,DateTime.UtcNow));throw;
-        }catch(Exception ex) when(ex is InvalidOperationException or HttpRequestException or OperationCanceledException) {
+        }catch(Exception ex) {
+            // Whatever went wrong, this attempt is over, so the delivery can be retried at once.
             await db.GitDeliveries.Where(d=>d.Id==id && d.ClaimId==claim).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.Status,"RetryRequired").SetProperty(d=>d.UpdatedAtUtc,DateTime.UtcNow));
+            if(ex is not (InvalidOperationException or HttpRequestException or OperationCanceledException))throw;
             return BadRequest(new{message=ex is InvalidOperationException?ex.Message:"Git delivery was interrupted. The review branch may exist; retry this same delivery ID after checking status."});
         }
     }

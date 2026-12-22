@@ -233,6 +233,8 @@
 .query-duration { color:var(--muted); font:11px Consolas, monospace; text-align:right }
 .query-studio .query-result-tabs { flex-wrap:nowrap; overflow:auto; padding:0 8px; gap:0; background:var(--panel); border-color:var(--studio-line) }
 .query-studio .query-result-tab { display:flex; flex-shrink:0; align-items:center; gap:9px; min-height:30px; border:0; border-bottom:1px solid transparent; border-radius:0; padding:4px 10px; font-size:11px }
+/* On an entry's own color, theme colors may not be visible. */
+.query-studio .query-result-tab[style] :is(.query-result-ok, .query-result-failed) { color:inherit }
 .query-studio .query-result-tab.active { color:var(--text); background:var(--row-selected); border-bottom-color:var(--accent) }
 .query-result-ok { color:var(--ok) }
 .query-result-failed { color:var(--err) }

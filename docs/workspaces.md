@@ -151,6 +151,14 @@ The Query page includes a saved query and snippet library for the selected works
 
 Open **Query parameters** to declare up to 100 parameters. Data values use `@name` in SQL. Supported types are `Int`, `BigInt`, `Decimal`, `Bit` (`true`/`false`), `NVarChar` (up to 4,000 characters), `UniqueIdentifier`, and `DateTime2`. Clear **Required** to allow NULL; **Use NULL** explicitly selects it. Required values must be supplied and cannot be NULL. Names are unique without regard to case and contain ASCII letters, digits or underscores, starting with a letter or underscore.
 
+A value is refused unless the database can receive it exactly as entered:
+
+- `Decimal` uses a point as the decimal separator, no thousands separators and no exponent, with at most 28 significant digits: `1234.5`, not `1,234.5` or `1234,5`.
+- `DateTime2` is an ISO date with an optional time and up to seven decimals: `2026-12-31`, `2026-12-31T23:59` or `2026-12-31 23:59:59.1234567`. A closing `Z` is accepted and dropped. Other offsets are refused, because `datetime2` cannot store them.
+- Text is stored as entered, including spaces, and an empty value is an empty string, not NULL.
+
+The same rules apply to release parameters, validation expectations and clone filters. A release frozen by an earlier version with another form of expected value must be frozen again before it is planned. Existing plans and clone jobs keep the value they were approved with, so they can still run and be rolled back.
+
 Identifiers are separate `NVarChar` definitions with **Identifier** selected. Use an unquoted `{{name}}` for each schema, table, column or other single name component, for example `SELECT @id FROM {{schema}}.{{table}}`. Each identifier is limited to 128 characters and quoted with SQL Server brackets, including escaped closing brackets. A dot inside a supplied value belongs to that one name; use two placeholders for a qualified name. Placeholders inside quoted SQL, quoted names or comments are rejected, as are undeclared data parameters and unresolved placeholders. Data values are bound as SQL parameters, never substituted into SQL. The existing read-only guard, selected credential profiles and timeout still apply. SELECT results have no row cap.
 
 Definitions are saved with queries and snippets. Entered values remain in the current tab only: they are excluded from saved assets, history, account preferences and audit records. Opening a saved asset or history entry asks for values again. Keep credentials in credential profiles, and keep secrets out of SQL text, parameter names and preset names; SQL text itself is persisted when saved or when history is enabled.
@@ -264,7 +272,9 @@ personal credential headers without revising the credentials.
 
 Validation: API metadata, ownership, rename, replacement, server name and
 migration tests; web grouping and contrast unit tests; browser grouping/reload,
-server name editing, selection and failed-result color tests. Real Windows/AD hosting verification remains open.
+server name editing, selection, contrast and failed-result color tests. `ConnectionEntryTests`
+runs two credentials of one connection against each engine. Real Windows/AD hosting
+verification remains open.
 
 ## Explicit operation credentials
 
@@ -282,7 +292,8 @@ Credential changes require new reviewed deployment requests. Query history
 records the actual entry context without credentials or result rows.
 
 The credential editor displays the last recorded rotation and successful test.
-Use **Test selected credential** to test that entry. Optional expiry is declared
+Use **Test selected credential** to test that entry. A disabled or expired entry is
+reported as unavailable without contacting the server. Optional expiry is declared
 metadata, enforced by SQL Deploy; it does not discover SQL Server password
 expiry. Replacing a secret clears its successful-test timestamp.
 
