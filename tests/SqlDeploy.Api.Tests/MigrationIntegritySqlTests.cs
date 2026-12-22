@@ -255,6 +255,6 @@ public sealed class MigrationIntegritySqlTests
         }
         public async Task ExecuteAsync(string sql){await using var connection=new SqlConnection(connectionString);await connection.OpenAsync();await using var command=new SqlCommand(sql,connection);await command.ExecuteNonQueryAsync();}
         public async Task<int> ScalarAsync(string sql){await using var connection=new SqlConnection(connectionString);await connection.OpenAsync();await using var command=new SqlCommand(sql,connection);return Convert.ToInt32(await command.ExecuteScalarAsync());}
-        public async ValueTask DisposeAsync(){await using var connection=new SqlConnection(master);await connection.OpenAsync();await using var drop=new SqlCommand($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}];",connection);await drop.ExecuteNonQueryAsync();}
+        public async ValueTask DisposeAsync(){await using var connection=new SqlConnection(master);await connection.OpenAsync();await using var drop=new SqlCommand($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END;",connection);await drop.ExecuteNonQueryAsync();}
     }
 }
