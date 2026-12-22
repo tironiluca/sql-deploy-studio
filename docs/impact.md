@@ -7,7 +7,10 @@ or Both, and depth 0–3. Used by identifies potential consumers of a changed ob
 The bounded graph retains at most 500 nodes and 2,000 edges and flags truncation
 and missing roots. Names are rendered as text.
 
-The SQL Server reader requires database VIEW DEFINITION. It reads static expression
+The SQL Server reader requires database VIEW DEFINITION and SELECT on
+`sys.sql_expression_dependencies`, which only `db_owner` has by default
+(`GRANT SELECT ON sys.sql_expression_dependencies TO [reader]`). Without either,
+no report is created. It reads static expression
 dependencies, foreign keys and synonym base names. Unresolved references and external
 names remain labelled; external databases are never queried. Dynamic SQL, encrypted
 modules, server objects, caller-dependent resolution and other uncaptured features
@@ -26,7 +29,9 @@ limit results to a partial sample, and errors are reported as unavailable.
 Approximate row counts come from catalog partitions and allocated bytes include
 indexes and LOB allocation. They are hints, not exact counts or capacity forecasts.
 Optional blocking sampling reads database-scoped requests, without SQL text,
-login names or query values. Missing DMV permission yields PermissionUnavailable;
+login names or query values. Without VIEW SERVER STATE (or VIEW SERVER PERFORMANCE STATE from SQL Server 2022;
+the database-level equivalents on Azure SQL Database) SQL Server would silently
+show only the reader's own session, so the sample is reported as PermissionUnavailable;
 sampling errors and truncation remain distinct from an empty successful sample.
 The catalog capture has a 90-second overall deadline and 30-second commands.
 

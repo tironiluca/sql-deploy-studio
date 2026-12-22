@@ -72,10 +72,10 @@ public sealed partial class ImpactCapture
         try
         {
             var sizes = await connection.QueryAsync<SizeRow>(Command("""
-                WITH row_counts AS (SELECT object_id,SUM(rows) RowCount FROM sys.partitions WHERE index_id IN (0,1) GROUP BY object_id),
+                WITH row_counts AS (SELECT object_id,SUM(rows) [RowCount] FROM sys.partitions WHERE index_id IN (0,1) GROUP BY object_id),
                 sizes AS (SELECT p.object_id,SUM(CONVERT(bigint,a.total_pages))*8192 AllocatedBytes FROM sys.partitions p
                   JOIN sys.allocation_units a ON (a.type IN (1,3) AND a.container_id=p.hobt_id) OR (a.type=2 AND a.container_id=p.partition_id) GROUP BY p.object_id)
-                SELECT TOP (5001) r.object_id Id,r.RowCount,s.AllocatedBytes FROM row_counts r LEFT JOIN sizes s ON s.object_id=r.object_id ORDER BY r.object_id
+                SELECT TOP (5001) r.object_id Id,r.[RowCount],s.AllocatedBytes FROM row_counts r LEFT JOIN sizes s ON s.object_id=r.object_id ORDER BY r.object_id
                 """));
             foreach (var size in sizes) if (nodes.TryGetValue(size.Id, out var node)) allNodes[node.Key] = node with { ApproximateRows = size.RowCount, AllocatedBytes = size.AllocatedBytes };
         }
@@ -86,8 +86,15 @@ public sealed partial class ImpactCapture
         {
             try
             {
-                samples = (await connection.QueryAsync<BlockingSample>(Command("""
-                    SELECT TOP (101) session_id SessionId,blocking_session_id BlockingSessionId,
+                // Without this permission the view lists only the caller's own session
+                // and raises no error, which would read as "nothing is blocked".
+                if (await connection.ExecuteScalarAsync<int>(Command("""
+                    SELECT CASE WHEN CONVERT(int,SERVERPROPERTY('EngineEdition'))=5
+                      THEN CASE WHEN 1 IN (HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DATABASE STATE'),HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DATABASE PERFORMANCE STATE')) THEN 1 ELSE 0 END
+                      ELSE CASE WHEN 1 IN (HAS_PERMS_BY_NAME(NULL,NULL,'VIEW SERVER STATE'),HAS_PERMS_BY_NAME(NULL,NULL,'VIEW SERVER PERFORMANCE STATE')) THEN 1 ELSE 0 END END
+                    """)) != 1) blockingStatus = "PermissionUnavailable";
+                else samples = (await connection.QueryAsync<BlockingSample>(Command("""
+                    SELECT TOP (101) CONVERT(int,session_id) SessionId,CONVERT(int,blocking_session_id) BlockingSessionId,
                       COALESCE(wait_type,'') WaitType,CONVERT(bigint,wait_time) WaitMilliseconds
                     FROM sys.dm_exec_requests WHERE database_id=DB_ID() AND blocking_session_id<>0 AND session_id<>@@SPID ORDER BY session_id
                     """))).ToArray();
