@@ -113,4 +113,4 @@ the application. Existing interactive Windows authorization remains required.
 
 Local tests cover token expiry/rotation/revocation, workspace/target isolation,
 approval denial, atomic concurrent idempotency and status/evidence access. Real
-IIS/Negotiate and SQL Server qualification remain in the feature roadmap.
+IIS/Negotiate qualification remains in the feature roadmap.

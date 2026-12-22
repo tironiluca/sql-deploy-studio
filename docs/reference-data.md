@@ -108,4 +108,4 @@ migration draft shape as Schema Compare, plus `querySql` containing only the
 forward script wrapped in a transaction. Capture errors do not echo row values
 or credential strings. Real SQL Server Up/Down and stale-execution tests require
 `SQLDEPLOY_TEST_SQL_CONNECTION`; passing local tests without it is not database
-qualification evidence.
+qualification evidence. See the [SQL Server 2022 results](qualification/sql-server-2022.md).

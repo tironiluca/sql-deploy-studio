@@ -37,6 +37,8 @@ This folder collects topic-based docs that go deeper than the root
 | [drift-policies.md](drift-policies.md) | Declared environment baselines, exact expiring decisions and reviewed remediation releases |
 | [notifications.md](notifications.md) | Teams/Slack/webhook and email alerts: events, configuration and delivery behaviour |
 | [P1 qualification runbook](qualification/p1.md) | Automated SQL Server checks, intended-host acceptance procedures and redacted evidence |
+| [SQL Server results, December 2026](qualification/sql-server-2022.md) | What was tested on real engines, defects found, and fleet and retention measurements |
+| [platform-decisions.md](platform-decisions.md) | Proposed decisions for scaling, secret providers, sign-in, server objects and AI |
 | [feature-roadmap.md](feature-roadmap.md) | Remaining implementation work: ownership transfers, data synchronization, delivery integration, schema polling qualification, and operations |
 | [openapi.json](openapi.json) | Generated OpenAPI spec (import into Postman/Insomnia, or view via Swagger UI in dev) |
 

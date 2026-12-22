@@ -151,6 +151,12 @@ is rejected; use separate targets for different databases. The static contract
 check is a heuristic, and unexpected transaction changes from stored procedures
 or dynamic SQL can still require reconciliation.
 
+On SQL Server, most ordinary errors in an Atomic migration, such as an object that
+already exists or a duplicate key, also end as `NeedsReconciliation`. The server has
+ended the transaction and the runner cannot prove how. In tests nothing was left
+behind, but inspect the database before you acknowledge the review; see the
+[test results](qualification/sql-server-2022.md#known-behavior-ordinary-sql-errors-need-reconciliation).
+
 `Deployment:DatabaseLockTimeoutSeconds` defaults to 30 (range 1–600), and
 `Deployment:SqlCommandTimeoutSeconds` defaults to 120 (range 1–3600) for migration
 commands. A lock timeout runs no migration SQL. Worker shutdown and user

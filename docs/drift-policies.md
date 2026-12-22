@@ -82,5 +82,5 @@ All reads and writes recheck workspace, observed environment and baseline
 visibility. Service tokens cannot manage drift policies or decisions. Local
 API/browser tests cover exact/expiring exceptions, binding changes, stale
 generation/freezing, immutable evidence, preserved baseline references and schema
-expectations that reject changed state before planning. Real SQL Server metadata,
-permission visibility and remediation Up/Down qualification remain outstanding.
+expectations that reject changed state before planning. Drift, exceptions and a
+reviewed remediation were also [tested on SQL Server 2022](qualification/sql-server-2022.md).

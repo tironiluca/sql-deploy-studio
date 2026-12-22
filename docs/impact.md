@@ -50,6 +50,6 @@ and optional profileId. GET `/api/impact?targetId=…` lists private reports and
 Reports do not bypass release planning, preconditions or approval.
 
 Local graph, authorization, encryption, immutability and browser tests cover the
-workflow. Catalog coverage, size and DMV permissions still require qualification
-against the intended database engine. Native integration fixtures cover
+workflow. Catalog coverage, sizes and DMV permissions were
+[tested on SQL Server 2022](qualification/sql-server-2022.md). Native integration fixtures cover
 PostgreSQL and MySQL foreign-key/view references and size hints.

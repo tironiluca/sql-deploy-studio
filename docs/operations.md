@@ -79,6 +79,7 @@ even when the surrounding dashboard displays all accessible workspaces.
 
 Local tests cover queue timing, persisted correlations, statistics, bounded metric
 labels, span correlation, role/environment revocation and the browser view.
-Measure the intended fleet and qualify the chosen collector and IIS/AD host
+A [40-database load](qualification/sql-server-2022.md#fleet-load) shows how workers and
+per-server slots interact. Measure the intended fleet and qualify the chosen collector and IIS/AD host
 before setting numerical service targets. No real-fleet latency or availability
 target is claimed from local fixtures.

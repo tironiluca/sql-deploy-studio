@@ -35,6 +35,19 @@ pwsh -File .\scripts\publish-standalone.ps1
 
 The script writes `artifacts\SqlDeployStudio-win-x64.zip`. Use `-OutputPath` to choose another ZIP path.
 
+On a fresh Windows profile with SQL Server LocalDB, check the ZIP with:
+
+```powershell
+pwsh -File .\scripts\test-standalone.ps1 -Archive .\artifacts\SqlDeployStudio-win-x64.zip
+```
+
+The check discovers, saves and tests a connection, restarts the app and tests it
+again. It does the same for PostgreSQL and MySQL when they are installed: it starts
+its own servers with random passwords and encrypted connections, and does not touch
+an installed service. `-RequireAllEngines` fails when one is missing. The smoke
+workflow passed with PostgreSQL 17.12 and MySQL 8.4.13 on Windows Server 2025, in
+December 2026.
+
 Rebuild and redistribute the ZIP to ship a new .NET runtime patch. Updating .NET on the destination PC does not update the runtime bundled in the ZIP.
 
 
