@@ -85,6 +85,7 @@ standalone session to the network.
 - [CI integration examples](examples/ci/) — automate release and deployment requests.
 - [Roadmap](docs/feature-roadmap.md) — planned and partially qualified capabilities.
 - [Contribution guide](CONTRIBUTING.md) — development, tests, and good first contributions.
+- [Getting help](SUPPORT.md) — where to ask a question, report a bug or share an idea.
 
 Found a bug or have an idea? [Open an issue](https://github.com/tironiluca/sql-deploy-studio/issues/new/choose).
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
