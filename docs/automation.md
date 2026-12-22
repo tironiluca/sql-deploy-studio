@@ -52,6 +52,7 @@ review. Interactive clients can use the same contract optionally.
 ## Examples and hosting
 
 [PowerShell submission](../examples/ci/submit-release.ps1),
+[GitHub Actions](../examples/ci/github-actions.yml),
 [Azure Pipelines](../examples/ci/azure-pipelines.yml), and the
 [Postman collection](../examples/ci/automation.postman_collection.json) contain
 placeholders only. Configure the target/profile IDs and migration versions.
@@ -59,6 +60,49 @@ Use a stable run key across retries, never a secret. The examples poll until a
 terminal state and retain evidence even for failures. A polling timeout does not
 cancel a deployment. To promote an existing immutable release, reuse its release
 ID when creating a new environment plan instead of refreezing edited drafts.
+
+### GitHub Actions
+
+The [workflow](../examples/ci/github-actions.yml) is an example, not an active
+workflow of this repository. It submits a deployment and waits; a person approves
+it in SQL Deploy Studio. Approving the GitHub environment only lets the job start
+and is not a database approval.
+
+1. Create a service identity limited to the targets this workflow deploys to, with
+   View, Query and Deploy permission and a short expiry. Each target needs a
+   shared service credential profile with background use enabled; its ID goes into
+   `plan-request.json`.
+2. In GitHub, create the environment `sql-deploy`, restrict it to protected
+   branches, and add the secret `SQLDEPLOY_CI_TOKEN` and the variables
+   `SQLDEPLOY_URL` and `SQLDEPLOY_WORKSPACE`. The token belongs only in the secret.
+3. Add a self-hosted runner with the label `sql-deploy`, PowerShell 7 and HTTPS
+   access to the API. Do not publish the API so that a GitHub-hosted runner can
+   reach it. Use a private repository: whoever can change or start a workflow can
+   run code on the runner and inside that network.
+4. Copy the workflow to `.github/workflows/`, and replace the placeholders in
+   `release-request.json` and `plan-request.json`.
+
+The run key is `github-<run ID>`. **Re-run jobs** keeps that ID, so after a lost
+connection or a timeout it finds the same deployment again. Starting the workflow
+anew has a new ID and submits another deployment. Cancelling the job, or reaching
+its time limit, does not cancel the deployment; cancel that in SQL Deploy Studio.
+
+Evidence contains the release SQL. It stays on the runner in the job's temporary
+folder unless the run is started with **upload-evidence**; everyone with read
+access to the repository can then download it for five days.
+
+Try it on a new, empty database first: add it as a connection, save
+[0100_create_demo_inventory.sql](../examples/getting-started/sqlserver/0100_create_demo_inventory.sql),
+request version `0100`, and create an identity for that connection alone. Check that
+the job waits, approve it, then use **Re-run jobs** and confirm that no second
+deployment appears. Afterwards disable the identity, delete the GitHub secret and
+drop the database.
+
+An automated test runs the script block of this workflow against the API and a SQL
+Server database, with a service token and a separate approval. It does not cover
+GitHub's runner, environment protection or the network in between.
+
+### Hosting
 
 Require HTTPS and disable request-header/body logging for credentials. A proxy
 must forward Bearer authorization unchanged. When IIS enforces Windows
