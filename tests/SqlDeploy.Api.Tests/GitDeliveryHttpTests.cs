@@ -73,21 +73,22 @@ public sealed class GitDeliveryHttpTests
         var delivery = await fixture.PrepareAsync();
         var fetching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Host.Before = async _ => { fetching.TrySetResult(); await proceed.Task; return false; };
+        // Only the first attempt is held, at its first request to the Git host.
+        fixture.Host.Before = async _ => { if (fetching.TrySetResult()) await proceed.Task; return false; };
         var first = fixture.PublishAsync(delivery);
         await fetching.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(HttpStatusCode.Conflict, (await fixture.PublishAsync(delivery)).StatusCode);
 
         // The first process stops here. After five minutes another attempt takes the delivery over.
+        // It finishes before the first one wakes up: an attempt ends after two minutes, so two never push at once.
         await using (var db = fixture.Database.CreateDbContext())
             await db.GitDeliveries.ExecuteUpdateAsync(s => s.SetProperty(d => d.UpdatedAtUtc, DateTime.UtcNow.AddMinutes(-6)));
-        var second = fixture.PublishAsync(delivery);
-        proceed.SetResult();
-        var answers = await Task.WhenAll(first, second);
-        // The late first attempt pushed the same commit, but it no longer owns the record.
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], answers.Select(a => a.StatusCode).Order());
-        Assert.Equal(HttpStatusCode.OK, answers[1].StatusCode);
-        await fixture.AssertPublishedAsync(delivery, await Ok(answers[1]), main!);
+        JsonElement published;
+        try { published = await Ok(await fixture.PublishAsync(delivery)); }
+        finally { proceed.SetResult(); }
+        // The late first attempt pushes the same commit, but it no longer owns the record.
+        await Refused(first, "delivery claim changed");
+        await fixture.AssertPublishedAsync(delivery, published, main!);
     }
 
     [Fact]
