@@ -39,6 +39,11 @@ revoke their own acknowledgements. Revocation appends another record. Historical
 observations retain original hashes, and the view identifies whether the policy
 revision is current. Native SQL errors and result data do not belong in reasons.
 
+On SQL Server, changes to columnstore indexes, index compression, partitioning,
+disabled triggers, extended properties, permissions, roles and lock escalation are
+not observed and never count as drift
+([comparison with SqlPackage](schema-polling.md#exporter-decision)).
+
 ## Remediation releases
 
 Select observed findings and explicitly allow any requested object drops. Draft

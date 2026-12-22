@@ -285,12 +285,8 @@ and run history in SQL Deploy.
 
 [SqlPackage can extract SQL project files grouped by schema object type](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/howto/compare-database-project?view=sql-server-ver17),
 and its [authentication options](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage?view=sql-server-ver17)
-include connection-string and managed-identity flows. It was not selected
-because no SQL Server was reachable for this repository's required same-database
-coverage and repeatability comparison. The implementation uses the existing
-in-process catalog reader, preserving encrypted connection handling and its
-current supported object scope. Revisit SqlPackage after comparing both
-exporters against a representative target.
+include connection-string and managed-identity flows. See
+[Exporter decision](#exporter-decision) for why the in-process reader is used.
 
 ## Out-of-band changes
 
@@ -313,12 +309,26 @@ Git Sync failures raise a `SchemaPollingFailed` notification: when the database 
 (a permanent failure for that run), when publishing fails permanently (for example an
 unreadable stored token), and once when a publish keeps failing and reaches its third attempt.
 
-## Remaining exporter qualification
+## Exporter decision
 
-The in-process reader remains the selected implementation while qualification
-is pending. Run it and SqlPackage against the same representative disposable
-database, compare supported object coverage and two unchanged exports, and verify
-unattended authentication without credentials in process arguments or logs.
-Record the database fixture, tool versions, object coverage, output stability,
-and authentication evidence before making a final exporter decision. Local
-Git fixture tests do not establish this deployment-environment evidence.
+Polling uses the in-process catalog reader. Both exporters read the same synthetic
+SQL Server 2022 database, were run twice without a change, and then once after each
+of a series of schema changes. SqlPackage was 170.6.60.
+
+| | In-process reader | SqlPackage |
+|---|---|---|
+| Time for one export of nine objects | 0.8 s | 9.5 s |
+| Two exports without a change | Identical | Identical only without the login elements: each export writes a new random password for every SQL login that a database user maps to |
+| Credentials | Stay in the process | The connection string is a process argument, so only integrated authentication is safe |
+| Network | Only the database | Also sends telemetry to Microsoft unless `DACFX_TELEMETRY_OPTOUT=1` is set |
+| Tables, columns, keys, constraints, ordinary indexes, temporal tables, views, procedures, functions, triggers, sequences, synonyms and types | Covered | Covered |
+| Columnstore indexes, index compression, partitioning, disabled triggers, extended properties, permissions, roles, lock escalation | **Not detected** | Detected |
+
+The reader stays because it is stable, about ten times faster, and keeps credentials
+inside the application. The last row is its limit: a change of those kinds is not
+published to Git and does not count as drift. If you depend on one of them, check it
+separately, for example with a [SQL validation gate](migrations.md#sql-validation-gates).
+
+On Windows, the `P1 SQL Server qualification` workflow repeats the coverage and
+stability comparison with integrated authentication. Your own database may use other
+features; [p1.md](qualification/p1.md) describes how to repeat the comparison on it.
