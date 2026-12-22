@@ -8,6 +8,9 @@ namespace SqlDeploy.Api.Services {
   public record SqlQueryResult(string[] Columns, List<object?[]> Rows, bool Truncated);
   public record SqlQueryScriptResult(List<SqlQueryResult> ResultSets, List<string> Messages, int RecordsAffected, string? Error, List<SqlBatchOutcome> Batches);
   public record SqlExecutionResult(bool Ok, List<string> Output, string? Error);
+  // Error is the last error of a failed script, set only when the script's
+  // transaction was still open when that error arrived.
+  internal sealed class ScriptAbort { public int? Error { get; set; } }
   public class SqlExecutor(IConfiguration? configuration=null) {
     private const int QueryTimeoutSeconds = 30;
     // Scripts run through ExecuteAsync use the same command timeout as deployments.
@@ -219,19 +222,37 @@ namespace SqlDeploy.Api.Services {
       }
     }
 
-    internal async Task<SqlExecutionResult> ExecuteOnConnectionAsync(SqlConnection conn, SqlTransaction? transaction, string sql, bool compileOnly, int timeoutSeconds, CancellationToken ct = default, IReadOnlyList<BoundSqlParameter>? parameters = null) {
+    internal async Task<SqlExecutionResult> ExecuteOnConnectionAsync(SqlConnection conn, SqlTransaction? transaction, string sql, bool compileOnly, int timeoutSeconds, CancellationToken ct = default, IReadOnlyList<BoundSqlParameter>? parameters = null, ScriptAbort? abort = null) {
       var output = new SqlOutputBuffer(configuration); var progress = new BatchProgress();
-      SqlInfoMessageEventHandler messages = (_,args) => { foreach(SqlError error in args.Errors) output.Add($"SQL message: {error.Message}"); };
+      var errors = new List<string>(); (int Number, bool TransactionOpen) last = default;
+      SqlInfoMessageEventHandler messages = (_,args) => {
+        foreach(SqlError error in args.Errors) {
+          if(error.Class <= 10) { output.Add($"SQL message: {error.Message}"); continue; }
+          errors.Add(error.Message); last = (error.Number, transaction?.Connection is not null);
+        }
+      };
       conn.InfoMessage += messages;
+      // Reports each error as it arrives, in order with the end of the transaction.
+      // An exception would only come after both.
+      conn.FireInfoMessageEventOnUserErrors = abort is not null;
       try {
         await RunBatchAsync(conn, "SET XACT_ABORT ON;" + (compileOnly ? " SET NOEXEC ON;" : ""), output, progress, transaction, timeoutSeconds, ct);
-        foreach(var batch in SqlBatchSplitter.Split(sql)) await RunBatchAsync(conn,batch,output,progress,transaction,timeoutSeconds,ct,parameters);
+        foreach(var batch in SqlBatchSplitter.Split(sql)) {
+          await RunBatchAsync(conn,batch,output,progress,transaction,timeoutSeconds,ct,parameters);
+          if(errors.Count == 0) continue;
+          if(last.TransactionOpen) abort!.Error = last.Number;
+          throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
+        }
         if(compileOnly) await RunBatchAsync(conn,"SET NOEXEC OFF;",output,progress,transaction,timeoutSeconds,ct);
         if(progress.RowsAffected>=0)output.Add($"Affected rows: {progress.RowsAffected}");
         output.Add("SQL completed successfully.");return new SqlExecutionResult(true,output.Finish(),null);
       } catch(OperationCanceledException){throw;}
-      catch(Exception exception){output.Add($"ERROR: {exception.Message}");return new SqlExecutionResult(false,output.Finish(),exception.Message);}
+      catch(Exception exception){
+        var message=exception is SqlException && errors.Count>0?string.Join(Environment.NewLine,errors.Append(exception.Message)):exception.Message;
+        output.Add($"ERROR: {message}");return new SqlExecutionResult(false,output.Finish(),message);
+      }
       finally {
+        conn.FireInfoMessageEventOnUserErrors = false;
         conn.InfoMessage -= messages;
         if(compileOnly && conn.State==ConnectionState.Open) {
           try {await using var reset=conn.CreateCommand();reset.CommandText="SET NOEXEC OFF;";reset.CommandTimeout=5;await reset.ExecuteNonQueryAsync(CancellationToken.None);}catch{ }

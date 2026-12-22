@@ -12,7 +12,7 @@ cases in the [P1 runbook](p1.md) remain **NOT RUN**.
 | Engines | SQL Server 2022 16.0.4335.5 Developer (two Linux containers), PostgreSQL 16.15, MySQL 8.0.46 |
 | Host | Ubuntu cloud container, 4 virtual CPUs, shared by the tests and the database servers |
 | Application | .NET SDK 10.0.116; HTTP API, planner, worker and scheduler in one test process; test identities instead of Windows sign-in |
-| Full .NET suite | 1,249 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
+| Full .NET suite | 1,266 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
 | Windows | `sql-server-qualification.yml` on LocalDB 17.0.4025.3, commit `c0dc37c`: 86 of 86 passed, none skipped, including the SqlPackage comparison |
 
 LocalDB runs the classes listed in `scripts/test-sql-server-qualification.ps1`.
@@ -48,20 +48,12 @@ The other classes below ran on SQL Server 2022 only.
   tables were reported as drift.
 - Applying a retention batch on a long history blocked every other writer.
 - Archives still contained text that retention had removed.
-
-## Known behavior: ordinary SQL errors need reconciliation
-
-Fifteen common errors were run in Atomic migrations on SQL Server 2022. Thirteen
-of them ended as `NeedsReconciliation`, for example an object that already exists,
-a duplicate key, a failed conversion and `THROW`. SQL Server had rolled back
-everything each time. Only `RAISERROR` and dropping a missing table ended as
-`Failed`. Earlier builds do the same.
-
-The runner uses `SET XACT_ABORT ON`, so the server ends the transaction on these
-errors. The client then cannot tell a rollback from a script that committed by
-itself, and holds the database until someone reviews it. This is the safe side,
-but it makes a person review a change that left nothing behind. See
-[migrations.md](../migrations.md#database-write-locking-and-transactions).
+- Most ordinary SQL errors in an Atomic migration, 13 of 15 tried, ended as
+  `NeedsReconciliation` and held the database, although SQL Server had undone the
+  whole script. A dry run with a rollback transaction did the same. They now end as
+  `Failed` when the [rollback is proven](../migrations.md#database-write-locking-and-transactions).
+  `MigrationRollbackSqlTests` runs 18 errors that must not hold the database, and 12
+  scripts and 2 lost connections that still must.
 
 ## Fleet load
 

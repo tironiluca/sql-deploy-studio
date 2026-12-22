@@ -193,10 +193,10 @@ END";
             else
             {
                 await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(ct);
-                var committing=false;
+                var committing=false;var abort=new ScriptAbort();
                 try {
                     sqlStarted=true;
-                    await ExecuteSqlAsync(connection,transaction,sql,false,publish,ct,observer?.Parameters);
+                    await ExecuteSqlAsync(connection,transaction,sql,false,publish,ct,observer?.Parameters,abort);
                     if(transaction.Connection is null || await connection.ExecuteScalarAsync<int>(new CommandDefinition("SELECT @@TRANCOUNT",transaction:transaction,commandTimeout:timeout,cancellationToken:ct))!=1)
                         throw new MigrationOutcomeUnknownException($"Migration {migration.Version} changed its transaction boundary. Reconcile the database.",new InvalidOperationException("Unexpected transaction state."));
                     await RecordAsync(connection,transaction,migration,direction,user,ct);
@@ -204,6 +204,7 @@ END";
                     committing=true;await transaction.CommitAsync(ct);
                 }
                 catch(Exception exception) {
+                    if(transaction.Connection is null && await RolledBackByErrorAsync(connection,abort)){confirmedRollback=true;throw;}
                     if(committing || transaction.Connection is null || exception is MigrationOutcomeUnknownException)
                         throw new MigrationOutcomeUnknownException($"Migration {migration.Version} has an uncertain commit outcome. Reconcile migration history before retrying.",exception);
                     try {await transaction.RollbackAsync(CancellationToken.None);confirmedRollback=true;}
@@ -237,7 +238,7 @@ END";
     private async Task SimulateAsync(SqlConnection connection,IReadOnlyList<Migration> plan,string direction,string user,Func<string,Task>? publish,Func<Migration,string,Task>? capture,CancellationToken ct,MigrationRunObserver? observer)
     {
         var identity=await TargetMigrationJournal.IdentityAsync(connection,ct);
-        var records=new List<Guid>();Exception? failure=null;
+        var records=new List<Guid>();Exception? failure=null;var abort=new ScriptAbort();
         await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(ct);
         try {
             await connection.ExecuteAsync(new CommandDefinition(EnsureTable,transaction:transaction,commandTimeout:timeout,cancellationToken:ct));
@@ -245,7 +246,7 @@ END";
                 if(observer?.BeforeStep is not null)await observer.BeforeStep();
                 if(observer is not null)records.Add(await StartObservedStepAsync(observer,migration,direction,identity));
                 if(capture is not null)await capture(migration,direction);
-                await ExecuteSqlAsync(connection,transaction,direction=="Up"?migration.UpSql:migration.DownSql,false,publish,ct,observer?.Parameters);
+                await ExecuteSqlAsync(connection,transaction,direction=="Up"?migration.UpSql:migration.DownSql,false,publish,ct,observer?.Parameters,abort);
                 if(transaction.Connection is null)throw new MigrationOutcomeUnknownException("Simulation lost its transaction boundary.",new InvalidOperationException("The script ended its transaction."));
                 await RecordAsync(connection,transaction,migration,direction,user,ct);
             }
@@ -254,8 +255,8 @@ END";
         catch(Exception exception){failure=exception;throw;}
         finally {
             try {
-                if(transaction.Connection is null)throw new InvalidOperationException("The simulation transaction ended before rollback.");
-                await transaction.RollbackAsync(CancellationToken.None);
+                if(transaction.Connection is not null)await transaction.RollbackAsync(CancellationToken.None);
+                else if(!await RolledBackByErrorAsync(connection,abort))throw new InvalidOperationException("The simulation transaction ended before rollback.");
             }
             catch(Exception exception){
                 foreach(var id in records)await observer!.Finish(id,SqlDeploy.Api.Models.StepStates.NeedsReconciliation,exception.Message);
@@ -265,9 +266,24 @@ END";
         }
     }
 
-    private async Task ExecuteSqlAsync(SqlConnection connection,SqlTransaction? transaction,string sql,bool compile,Func<string,Task>? publish,CancellationToken ct,IReadOnlyList<BoundSqlParameter>? parameters=null)
+    // XACT_ABORT makes the server end the transaction on most errors. That is a
+    // proven rollback only if the script did not end the transaction itself and
+    // write something afterwards, as error handlers and triggers often do. So the
+    // transaction must have been open at the last error (ScriptAbort), and no
+    // statement may have run after it (@@ERROR still holds that error). A lost or
+    // reopened connection fails this check. Send nothing before this query: every
+    // statement resets @@ERROR.
+    private static async Task<bool> RolledBackByErrorAsync(SqlConnection connection,ScriptAbort abort)
     {
-        var result=await executor.ExecuteOnConnectionAsync(connection,transaction,sql,compile,timeout,ct,parameters);
+        if(abort.Error is not {} error)return false;
+        try {
+            return await connection.ExecuteScalarAsync<int>(new CommandDefinition($"SELECT CASE WHEN @@ERROR={error} AND @@TRANCOUNT=0 THEN 1 ELSE 0 END",commandTimeout:30))==1;
+        } catch(Exception exception) when(exception is SqlException or InvalidOperationException) {return false;}
+    }
+
+    private async Task ExecuteSqlAsync(SqlConnection connection,SqlTransaction? transaction,string sql,bool compile,Func<string,Task>? publish,CancellationToken ct,IReadOnlyList<BoundSqlParameter>? parameters=null,ScriptAbort? abort=null)
+    {
+        var result=await executor.ExecuteOnConnectionAsync(connection,transaction,sql,compile,timeout,ct,parameters,abort);
         foreach(var line in result.Output)await PublishAsync(publish,line);
         if(!result.Ok)throw new InvalidOperationException(result.Error??"SQL execution failed.");
     }

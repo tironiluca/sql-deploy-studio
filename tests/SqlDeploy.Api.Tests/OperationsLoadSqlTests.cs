@@ -53,6 +53,7 @@ public sealed class OperationsLoadSqlTests(ITestOutputHelper output)
         var outcomes = new Dictionary<Guid, string>();
         foreach (var run in runs) outcomes[run] = await pipeline.FinishAsync(run);
         var elapsed = clock.Elapsed;
+        Assert.Equal(("Failed", "Failed", "Cancelled"), (outcomes[runs[0]], outcomes[runs[1]], outcomes[runs[^1]]));
         clock.Restart();
         var report = await pipeline.Admin.GetFromJsonAsync<JsonElement>("/api/operations?hours=1");
         output.WriteLine($"fleet {size}, 4 at a time: finished in {elapsed.TotalSeconds:0.0} s, report in {clock.Elapsed.TotalMilliseconds:0} ms");

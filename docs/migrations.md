@@ -151,11 +151,18 @@ is rejected; use separate targets for different databases. The static contract
 check is a heuristic, and unexpected transaction changes from stored procedures
 or dynamic SQL can still require reconciliation.
 
-On SQL Server, most ordinary errors in an Atomic migration, such as an object that
-already exists or a duplicate key, also end as `NeedsReconciliation`. The server has
-ended the transaction and the runner cannot prove how. In tests nothing was left
-behind, but inspect the database before you acknowledge the review; see the
-[test results](qualification/sql-server-2022.md#known-behavior-ordinary-sql-errors-need-reconciliation).
+On SQL Server, an ordinary error in an Atomic migration, such as an object that
+already exists or a duplicate key, makes the server undo the whole script. The step
+ends as `Failed` and the database accepts new work, but only when the runner can
+prove it: the transaction was still open at the last error, and no statement ran
+after that error. The step still ends as `NeedsReconciliation` when:
+
+- the script, a procedure or a trigger ended the transaction itself, for example a
+  trigger that rolls back and then writes an audit row;
+- a procedure catches the error and throws it again, because its handler could have
+  done the same;
+- the command timed out or was cancelled, the connection was lost, or the commit
+  failed.
 
 `Deployment:DatabaseLockTimeoutSeconds` defaults to 30 (range 1–600), and
 `Deployment:SqlCommandTimeoutSeconds` defaults to 120 (range 1–3600) for migration
