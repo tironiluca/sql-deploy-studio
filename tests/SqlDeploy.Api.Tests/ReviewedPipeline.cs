@@ -34,11 +34,13 @@ internal sealed class ReviewedPipeline : IAsyncDisposable
     public Uri Address { get; private set; } = null!;
     public HttpClient Admin => As("Alice");
 
-    private ReviewedPipeline(bool pooling) => store = new(pooling);
+    private readonly IConfiguration? settings;
 
-    public static async Task<ReviewedPipeline> StartAsync(bool pooling = false)
+    private ReviewedPipeline(bool pooling, IConfiguration? settings) => (store, this.settings) = (new(pooling), settings);
+
+    public static async Task<ReviewedPipeline> StartAsync(bool pooling = false, IConfiguration? settings = null)
     {
-        var pipeline = new ReviewedPipeline(pooling);
+        var pipeline = new ReviewedPipeline(pooling, settings);
         await pipeline.StartHostAsync();
         var project = await pipeline.PostAsync(pipeline.Admin, "/api/workspace/projects", new { name = "Qualification" });
         pipeline.Workspace = project.GetProperty("workspaceId").GetString()!;
@@ -49,7 +51,11 @@ internal sealed class ReviewedPipeline : IAsyncDisposable
 
     private async Task StartHostAsync()
     {
-        app = await WorkspaceHttpTests.StartApp(store, content, crypto, configure: services => services.AddSingleton<DeploymentPlanner>());
+        app = await WorkspaceHttpTests.StartApp(store, content, crypto, configure: services =>
+        {
+            services.AddSingleton<DeploymentPlanner>();
+            if (settings is not null) services.AddSingleton(settings);
+        });
         Address = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
     }
 
@@ -112,6 +118,13 @@ internal sealed class ReviewedPipeline : IAsyncDisposable
         using var scheduler = new DeploymentSchedulerWorker(store, app.Services.GetRequiredService<DeploymentService>(), new RecordingNotifier(),
             app.Services.GetRequiredService<IConfiguration>());
         await scheduler.RunDueAsync(utcNow, default);
+    }
+
+    // One pass of a new delivery worker, as after a restart of the process.
+    public async Task<int> DeliverAsync(IScopedNotificationTransport transport, DateTime utcNow)
+    {
+        using var delivery = new NotificationDeliveryWorker(store, crypto, transport, NullLogger<NotificationDeliveryWorker>.Instance);
+        return await delivery.RunOnceAsync(utcNow);
     }
 
     public async Task<(Guid Id, SqlDatabase Database)> TargetAsync(string name, string environment = "")
