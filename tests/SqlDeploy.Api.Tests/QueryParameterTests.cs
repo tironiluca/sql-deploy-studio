@@ -65,6 +65,23 @@ public sealed class QueryParameterTests
         else Assert.Equal(expected, bind() is DateTime date ? date.ToString("O") : ((decimal)bind()).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    // A deployment applied before the stricter rule must still be able to run its Down script and checks.
+    [Fact]
+    public void ValuesFrozenEarlierKeepTheirMeaningAndCannotBeEnteredAgain()
+    {
+        foreach (var (type, value, meaning) in new (string, string, object)[] { ("Decimal", "1,5", 15m), ("DateTime2", "03/04/2026", new DateTime(2026, 3, 4)) })
+        {
+            Assert.Equal(meaning, TypedSqlParameters.Create(new("value", type, Json(value))).Value);
+            var assertion = new ReleaseAssertion("a", "Post", "SELECT 1", "Scalar", type, Expected: value);
+            Assert.Equal("Passed", ValidationGateService.CompareScalar(meaning, assertion).Status);
+            Assert.Throws<FormatException>(() => ValidationGateService.ValidateExpected(assertion));
+            Assert.Throws<InvalidOperationException>(() => TypedSqlParameters.Bind([new("value", type)], new() { ["value"] = Json(value) }));
+            CreateCloneJobRequest Clone(string filter) => new(Guid.NewGuid(), Guid.NewGuid(), [new("dbo", "T")], [new("dbo", "T", "C", "Equal", type, Json(filter))], [], DateTime.UtcNow.AddDays(1), true);
+            CloneCopyRules.Validate(Clone(type == "Decimal" ? "1.5" : "2026-03-04"));
+            Assert.Throws<InvalidOperationException>(() => CloneCopyRules.Validate(Clone(value)));
+        }
+    }
+
     [Theory]
     [InlineData("SELECT {{missing}}")]
     [InlineData("SELECT {{bad")]

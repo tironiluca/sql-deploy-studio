@@ -157,7 +157,7 @@ A value is refused unless the database can receive it exactly as entered:
 - `DateTime2` is an ISO date with an optional time and up to seven decimals: `2026-12-31`, `2026-12-31T23:59` or `2026-12-31 23:59:59.1234567`. A closing `Z` is accepted and dropped. Other offsets are refused, because `datetime2` cannot store them.
 - Text is stored as entered, including spaces, and an empty value is an empty string, not NULL.
 
-The same rules apply to release parameters, validation expectations and clone filters. A release frozen by an earlier version with another form of expected value must be frozen again.
+The same rules apply to release parameters, validation expectations and clone filters. A release frozen by an earlier version with another form of expected value must be frozen again before it is planned. Existing plans and clone jobs keep the value they were approved with, so they can still run and be rolled back.
 
 Identifiers are separate `NVarChar` definitions with **Identifier** selected. Use an unquoted `{{name}}` for each schema, table, column or other single name component, for example `SELECT @id FROM {{schema}}.{{table}}`. Each identifier is limited to 128 characters and quoted with SQL Server brackets, including escaped closing brackets. A dot inside a supplied value belongs to that one name; use two placeholders for a qualified name. Placeholders inside quoted SQL, quoted names or comments are rejected, as are undeclared data parameters and unresolved placeholders. Data values are bound as SQL parameters, never substituted into SQL. The existing read-only guard, selected credential profiles and timeout still apply. SELECT results have no row cap.
 

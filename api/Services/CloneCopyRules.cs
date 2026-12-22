@@ -31,7 +31,7 @@ internal static class CloneCopyRules
             || request.Masks.Any(m=>!request.DataTables.Any(t=>t.Schema.Equals(m.Schema,StringComparison.OrdinalIgnoreCase) && t.Name.Equals(m.Table,StringComparison.OrdinalIgnoreCase)))
             || JsonSerializer.Serialize(request).Length>200_000)
             throw new InvalidOperationException("Choose valid tables, typed filters and supported masks for the selected data.");
-        try{foreach(var filter in request.Filters.Where(f=>f.Operator is not("IsNull" or "IsNotNull")))TypedSqlParameters.Create(new("filter",filter.Type,filter.Value!.Value));}
+        try{foreach(var filter in request.Filters.Where(f=>f.Operator is not("IsNull" or "IsNotNull")))TypedSqlParameters.Validate(new("filter",filter.Type,filter.Value!.Value));}
         catch(Exception ex) when(ex is FormatException or OverflowException or InvalidOperationException){throw new InvalidOperationException("A subset value does not match its declared type.");}
     }
     internal static async Task<CloneSelection> SelectAsync(SqlConnection source,SqlTransaction transaction,string schema,string table,string[] columns,CloneRowFilter[] filters,CloneMask[] masks,string salt,CancellationToken ct) {

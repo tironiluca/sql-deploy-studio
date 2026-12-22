@@ -26,7 +26,7 @@ public static class TypedSqlParameters
                 identifiers.Add(definition.Name, identifier);
             } else {
                 var parameter = new BoundSqlParameter(definition.Name, definition.Type, value.Clone());
-                try { Create(parameter); } catch (Exception ex) when (ex is FormatException or OverflowException or InvalidOperationException) {
+                try { Validate(parameter); } catch (Exception ex) when (ex is FormatException or OverflowException or InvalidOperationException) {
                     throw new InvalidOperationException($"Parameter {definition.Name} is not a valid {definition.Type}." + Hint(definition.Type));
                 }
                 values.Add(parameter);
@@ -35,6 +35,8 @@ public static class TypedSqlParameters
         return (values.ToArray(), identifiers);
     }
 
+    // Converts a value that was accepted before. A plan or clone job from an earlier version can
+    // hold a form that Validate refuses; it keeps its meaning, so that it can still be rolled back.
     public static SqlParameter Create(BoundSqlParameter parameter)
     {
         if (!Regex.IsMatch(parameter.Name, "^[A-Za-z_][A-Za-z0-9_]{0,127}$") || !ReleaseService.ParameterTypes.Contains(parameter.Type))
@@ -46,10 +48,10 @@ public static class TypedSqlParameters
             value = type switch {
                 SqlDbType.Int => int.Parse(text, CultureInfo.InvariantCulture),
                 SqlDbType.BigInt => long.Parse(text, CultureInfo.InvariantCulture),
-                SqlDbType.Decimal => ParseDecimal(text),
+                SqlDbType.Decimal => decimal.Parse(text, NumberStyles.Number, CultureInfo.InvariantCulture),
                 SqlDbType.Bit => bool.Parse(text),
                 SqlDbType.UniqueIdentifier => Guid.Parse(text),
-                SqlDbType.DateTime2 => ParseDateTime(text),
+                SqlDbType.DateTime2 => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                 SqlDbType.NVarChar when parameter.Value.ValueKind == JsonValueKind.String && text.Length <= 4000 => text,
                 _ => throw new InvalidOperationException("Invalid parameter value.")
             };
@@ -57,13 +59,23 @@ public static class TypedSqlParameters
         return new SqlParameter("@" + parameter.Name, type) { Value = value, Size = type == SqlDbType.NVarChar ? 4000 : 0 };
     }
 
-    // The value a person enters and approves must be the value the database receives, so nothing
-    // ambiguous is guessed: "1,5" is not 15, and "03/04/2026" is neither March nor April.
-    private static decimal ParseDecimal(string text)
+    // For every value on its way in. What a person enters and approves must be what the database
+    // receives, so nothing ambiguous is guessed: "1,5" is not 15, and "03/04/2026" is neither
+    // March nor April.
+    public static void Validate(BoundSqlParameter parameter)
+    {
+        Create(parameter);
+        if (parameter.Value.ValueKind == JsonValueKind.Null) return;
+        var text = parameter.Value.ValueKind == JsonValueKind.String ? parameter.Value.GetString()! : parameter.Value.GetRawText();
+        if (parameter.Type == "Decimal") RequireExactDecimal(text);
+        if (parameter.Type == "DateTime2") RequireExactDateTime(text);
+    }
+
+    private static void RequireExactDecimal(string text)
     {
         var value = decimal.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
         // .NET rounds digits that do not fit instead of refusing them.
-        return Digits(text) == Digits(value.ToString(CultureInfo.InvariantCulture)) ? value : throw new OverflowException();
+        if (Digits(text) != Digits(value.ToString(CultureInfo.InvariantCulture))) throw new OverflowException();
 
         static (string, string) Digits(string number)
         {
@@ -76,12 +88,10 @@ public static class TypedSqlParameters
         new[] { "HH:mm", "HH:mm:ss", "HH:mm:ss.FFFFFFF" }.Select(time => "yyyy-MM-dd" + separator + time))];
 
     // DateTime2 has no offset. Another offset than Z would be converted to the time zone of this server.
-    private static DateTime ParseDateTime(string text)
+    private static void RequireExactDateTime(string text)
     {
         text = text.Trim();
-        var utc = text.EndsWith('Z') && text.Contains(':');
-        var value = DateTime.ParseExact(utc ? text[..^1] : text, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None);
-        return utc ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value;
+        DateTime.ParseExact(text.EndsWith('Z') && text.Contains(':') ? text[..^1] : text, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None);
     }
 
     private static string Hint(string type) => type switch

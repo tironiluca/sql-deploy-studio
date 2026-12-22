@@ -63,7 +63,7 @@ public sealed class DeploymentPlanner
         // Releases frozen by an earlier version can hold an expectation that is no longer accepted.
         // Refuse it here, not in a check that runs after the migration.
         foreach (var assertion in assertions.Where(a => a.Kind == "Scalar"))
-            try { ValidationGateService.ExpectedValue(assertion); }
+            try { ValidationGateService.ValidateExpected(assertion); }
             catch (Exception ex) when (ex is FormatException or OverflowException or InvalidOperationException) { throw new InvalidOperationException($"Assertion {assertion.Id} has an invalid {assertion.Type} expectation. Freeze the release again with a corrected one."); }
         if (engine != DatabaseEngines.SqlServer && assertions.Any(a => !NativeSql.IsSelect(a.Sql)))
             throw new InvalidOperationException("Native validation gates require a single supported read-only SELECT.");

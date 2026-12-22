@@ -116,6 +116,11 @@ public sealed class ValidationGateService
         return CompareScalar(actual,assertion,truncated);
     }
 
+    // When a release is frozen or planned. The check itself also reads expectations of older plans.
+    internal static void ValidateExpected(ReleaseAssertion assertion) {
+        if(assertion.Expected is not null)TypedSqlParameters.Validate(new("Expected",assertion.Type,JsonSerializer.SerializeToElement(assertion.Expected)));
+    }
+
     internal static object? ExpectedValue(ReleaseAssertion assertion)=>assertion.Expected is null?null:TypedSqlParameters.Create(new("Expected",assertion.Type,JsonSerializer.SerializeToElement(assertion.Expected))).Value;
 
     internal static ValidationOutcome CompareScalar(object? actual,ReleaseAssertion assertion,bool truncated=false)

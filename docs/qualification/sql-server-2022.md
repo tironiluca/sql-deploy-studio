@@ -13,7 +13,7 @@ cases in the [P1 runbook](p1.md) remain **NOT RUN**.
 | Drivers | Microsoft.Data.SqlClient 5.2.3, Npgsql 10.0.4, MySqlConnector 2.6.2 |
 | Host | Ubuntu cloud container, 4 virtual CPUs, shared by the tests and the database servers |
 | Application | .NET SDK 10.0.116; HTTP API, planner, worker and scheduler in one test process; test identities instead of Windows sign-in |
-| Full .NET suite | 1,313 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
+| Full .NET suite | 1,314 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
 | Windows | `sql-server-qualification.yml` on LocalDB 17.0.4025.3, commit `b5213fd`: 110 of 110 passed, none skipped, including the SqlPackage comparison |
 
 LocalDB runs the classes listed in `scripts/test-sql-server-qualification.ps1`.
