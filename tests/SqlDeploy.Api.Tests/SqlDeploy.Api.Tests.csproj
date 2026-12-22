@@ -22,5 +22,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <ProjectReference Include="../../api/SqlDeploy.Api.csproj" />
+    <ProjectReference Include="../SqlDeploy.ClaimProbe/SqlDeploy.ClaimProbe.csproj" />
   </ItemGroup>
 </Project>

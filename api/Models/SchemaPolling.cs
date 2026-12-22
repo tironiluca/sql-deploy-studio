@@ -49,6 +49,8 @@ public sealed class SchemaPollingRun
     // or through another tool). Never set for a baseline or an unchanged poll.
     public bool OutOfBand { get; set; }
     public string? Error { get; set; }
+    // The shared work claim that last took ownership of this run; null in a single process.
+    public string? ClaimToken { get; set; }
     // Immutable serialized capture retained until a successful remote publish.
     public string? CaptureJson { get; set; }
 }

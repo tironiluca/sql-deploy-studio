@@ -44,7 +44,7 @@ try {
     }
     # The trait excludes ordinary mocked tests. Select the P1 SQL Server cases;
     # all other opt-in cases can also be run separately with Qualification=SqlServer.
-    $classes = @('SqlServerP1QualificationTests','QueryParameterTests','ExecutionControlsTests','MigrationIntegritySqlTests','DeploymentStepSqlTests','FleetSqlIntegrationTests','SchemaPollingTests')
+    $classes = @('SqlServerP1QualificationTests','QueryParameterTests','ExecutionControlsTests','MigrationIntegritySqlTests','DeploymentStepSqlTests','FleetSqlIntegrationTests','SchemaPollingTests','WorkClaimTests')
     $filter = 'Qualification=SqlServer&(' + (($classes | ForEach-Object { "FullyQualifiedName~.$($_)." }) -join '|') + ')'
     if ($SqlPackagePath) { $filter = "($filter)|Qualification=SqlPackage" }
     Push-Location $repo

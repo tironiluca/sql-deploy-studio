@@ -9,7 +9,7 @@ public class MigrationRunner
     private readonly int timeout;
     private readonly int lockTimeout;
     private readonly ServerExecutionLimiter servers;
-    private readonly AsyncLocal<(string Key,SqlConnection Connection)?> scopedSession=new();
+    private readonly AsyncLocal<(string Key,SqlConnection Connection,CancellationToken Lost)?> scopedSession=new();
     private const string EnsureTable = @"IF OBJECT_ID('dbo.__schema_migrations','U') IS NULL
 BEGIN
   CREATE TABLE dbo.__schema_migrations(
@@ -19,10 +19,10 @@ BEGIN
     applied_by NVARCHAR(255) NULL);
 END";
 
-    public MigrationRunner(SqlExecutor executor,IConfiguration? configuration=null)
+    public MigrationRunner(SqlExecutor executor,IConfiguration? configuration=null,WorkClaims? claims=null)
     {
         this.executor=executor;
-        servers=new ServerExecutionLimiter(configuration?.GetValue("Deployment:MaxConcurrentTargetsPerServer",2)??2);
+        servers=new ServerExecutionLimiter(configuration?.GetValue("Deployment:MaxConcurrentTargetsPerServer",2)??2,claims);
         timeout=Math.Clamp(configuration?.GetValue("Deployment:SqlCommandTimeoutSeconds",120)??120,1,3600);
         lockTimeout=Math.Clamp(configuration?.GetValue("Deployment:DatabaseLockTimeoutSeconds",30)??30,1,600);
     }
@@ -45,6 +45,8 @@ END";
             await db.OpenAsync(ct);
             var identity = await NativeMigrations.IdentityAsync(db,ct);
             await using var slot = await servers.AcquireAsync(identity.Server,ct);
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(ct,slot.Lost);
+            ct = held.Token;
             await using var lease = await NativeMigrations.LockAsync(db,lockTimeout,ct);
             var selected = direction == "Down" ? plan.Steps.Select(step => step.Version).ToArray() : versions;
             await NativeMigrations.RunLockedAsync(db,all,selected,direction,user,ct,observer,dryRun,timeout,publish,validate);
@@ -75,7 +77,7 @@ END";
         var missing=requested.Except(migrations.Select(m=>m.Version)).ToArray();
         if(missing.Length>0)throw new InvalidOperationException($"Selected migrations are missing: {string.Join(", ",missing)}.");
         if(observer?.BeforeStep is not null)await observer.BeforeStep();
-        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;
+        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;ct=session.Token;
         var applied=await ReadAppliedAsync(connection,null,ct);ValidateIntegrity(migrations,applied,allowMissing:true);
         await DeploymentPlanner.ValidateStateAsync(connection,applied,observer?.Plan,ct);
         var todo=MigrationOrder.Sort(migrations.Where(m=>(requested.Length==0 || requested.Contains(m.Version)) && !applied.ContainsKey(m.Version))).ToList();
@@ -103,7 +105,7 @@ END";
     {
         var migrations=ValidateLibrary(all);
         if(observer?.BeforeStep is not null)await observer.BeforeStep();
-        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;
+        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;ct=session.Token;
         var applied=await ReadAppliedAsync(connection,null,ct);ValidateIntegrity(migrations,applied);
         await DeploymentPlanner.ValidateStateAsync(connection,applied,observer?.Plan,ct);
         var versions=applied.Keys.Where(version=>string.CompareOrdinal(version,toVersion)>0).ToArray();
@@ -122,7 +124,7 @@ END";
         var migrations=ValidateLibrary(all);
         var requested=PlanRollback(migrations,appliedVersions);
         if(observer?.BeforeStep is not null)await observer.BeforeStep();
-        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;
+        await using var session=await OpenLockedAsync(conn,ct);var connection=session.Connection;ct=session.Token;
         var applied=await ReadAppliedAsync(connection,null,ct);ValidateIntegrity(migrations,applied);
         var plan=requested.Where(migration=>applied.ContainsKey(migration.Version)).ToList();
         var recorded=applied.Keys.ToList();var undo=plan.Select(migration=>migration.Version).ToHashSet(StringComparer.Ordinal);
@@ -313,13 +315,13 @@ END";
     internal async Task<T> WithDatabaseLockAsync<T>(string connectionString,Func<Task<T>> action)
     {
         await using var session=await OpenLockedAsync(connectionString,default);
-        var previous=scopedSession.Value;scopedSession.Value=(connectionString,session.Connection);
+        var previous=scopedSession.Value;scopedSession.Value=(connectionString,session.Connection,session.Lost);
         try{return await action();}finally{scopedSession.Value=previous;}
     }
 
     private async Task<LockedSession> OpenLockedAsync(string connectionString,CancellationToken ct)
     {
-        if(scopedSession.Value is {} scoped && scoped.Key==connectionString)return new LockedSession(scoped.Connection,null);
+        if(scopedSession.Value is {} scoped && scoped.Key==connectionString)return new LockedSession(scoped.Connection,null,null,scoped.Lost,ct);
         var connection=new SqlConnection(connectionString);
         try {
             await connection.OpenAsync(ct);
@@ -330,14 +332,19 @@ END";
             catch {await slot.DisposeAsync();throw;}
             try {await TargetMigrationJournal.CheckOutstandingAsync(connection,ct);}
             catch {await lease.DisposeAsync();await slot.DisposeAsync();throw;}
-            return new LockedSession(connection,lease,slot);
+            return new LockedSession(connection,lease,slot,slot.Lost,ct);
         } catch {await connection.DisposeAsync();throw;}
     }
 
-    private sealed class LockedSession(SqlConnection connection,IAsyncDisposable? lease,IAsyncDisposable? slot=null) : IAsyncDisposable
+    private sealed class LockedSession(SqlConnection connection,IAsyncDisposable? lease,IAsyncDisposable? slot,CancellationToken lost,CancellationToken ct) : IAsyncDisposable
     {
+        private readonly CancellationTokenSource held=CancellationTokenSource.CreateLinkedTokenSource(ct,lost);
         public SqlConnection Connection=>connection;
+        public CancellationToken Lost=>lost;
+        // Stops SQL on cancellation and when this session's server slot is lost.
+        public CancellationToken Token=>held.Token;
         public async ValueTask DisposeAsync(){
+            held.Dispose();
             if(lease is null)return;
             try{await lease.DisposeAsync();}finally{try{await connection.DisposeAsync();}finally{if(slot is not null)await slot.DisposeAsync();}}
         }

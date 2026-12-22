@@ -33,6 +33,7 @@ namespace SqlDeploy.Api.Persistence {
     public DbSet<SchemaCompareNameOverride> SchemaCompareNameOverrides => Set<SchemaCompareNameOverride>();
     public DbSet<SchemaPollingTask> SchemaPollingTasks => Set<SchemaPollingTask>();
     public DbSet<SchemaPollingRun> SchemaPollingRuns => Set<SchemaPollingRun>();
+    public DbSet<WorkClaim> WorkClaims => Set<WorkClaim>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMembership> ProjectMemberships => Set<ProjectMembership>();
@@ -286,6 +287,10 @@ namespace SqlDeploy.Api.Persistence {
       mb.Entity<SchemaPollingRun>().HasKey(x => x.Id);
       // A cancelled run must never be revived by a worker saving an earlier state.
       mb.Entity<SchemaPollingRun>().Property(x => x.Status).IsConcurrencyToken();
+      // Status alone cannot fence a stalled process: a later owner may return the
+      // run to the same status. The claim token identifies the owner.
+      mb.Entity<SchemaPollingRun>().Property(x => x.ClaimToken).IsConcurrencyToken();
+      mb.Entity<WorkClaim>().HasKey(x => x.Resource);
       mb.Entity<SchemaPollingRun>().HasIndex(x => new { x.TaskId, x.Status, x.StartedAtUtc });
       mb.Entity<AppUser>().HasIndex(x => x.IdentityKey).IsUnique();
       mb.Entity<ProjectMembership>().HasKey(x => new { x.ProjectId, x.UserId });

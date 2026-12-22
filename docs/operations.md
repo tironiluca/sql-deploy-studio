@@ -53,8 +53,10 @@ The host sampler reads metadata every 15 seconds. Queue gauges include deploymen
 polling, Git publishing, sandbox and notification work. A recent sample establishes
 sampler freshness, not individual worker-loop health. Expired claims identify
 lease evidence; absent lease evidence is null/omitted, not zero or healthy.
-Polling/repository shared lease work remains F30. Collector failures can make
-samples stale; inspect sample age before using queue counts.
+Polling reports expired claims only with `Coordination:SharedStore` enabled: the
+value counts active runs whose owner no longer holds a live claim. Git publishing
+records no lease expiry. Collector failures can make samples stale; inspect
+sample age before using queue counts.
 
 Execution spans carry deployment/attempt IDs and inherit the attempt's stored
 correlation ID as their trace ID when an ActivitySource listener is attached.

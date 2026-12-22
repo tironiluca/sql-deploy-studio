@@ -156,7 +156,7 @@ an intended test database and cannot be inferred from local code tests.
 
 | ID | Remaining feature | Concrete result |
 |---|---|---|
-| F30 | Conditional scaling and platform extensions | Shared polling leases, repository/branch coordination across processes, additional workers or metadata stores, external secret providers, and additional sign-in providers when justified. |
+| F30 | Conditional scaling and platform extensions | Shared polling, repository/branch and server-slot claims for processes on one host are implemented. Remote workers, another metadata store, external secret providers, and additional sign-in providers follow when justified. |
 
 F27 personal/project subscriptions, an in-app inbox, transactional notification
 outboxes, persisted delivery attempts, retry budgets and deduplication are
@@ -203,12 +203,12 @@ store. A rehearsal verifies archive integrity and credential decryption only; no
 SQL Server restore is performed, and external receipts are not independently
 verified. Intended-host restore qualification remains outstanding.
 
-For F30, polling task and repository gates currently coordinate one API process.
-Introduce shared atomic claims/leases and repository/branch locking before
-running multiple polling processes against the same store. The per-server execution limit is also held per process, so it needs the same
-shared claims. Preserve physical
-database write locking and evaluate SQLite's deployment/concurrency limits
-before changing topology.
+For F30, `Coordination:SharedStore` adds store-side claims for polling tasks,
+polling runs, repository branches and per-server execution slots, so several API
+processes on one host can share a store. It is off by default. Database write
+locking is unchanged. [deployment.md](deployment.md#running-more-than-one-api-process)
+lists what still applies to each process. SQLite keeps this to one host; processes
+on several hosts need another metadata store.
 
 ## Delivery order
 

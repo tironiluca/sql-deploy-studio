@@ -210,6 +210,8 @@ skips a captured state. On restart, interrupted publications and captures left
 `Failed` with a payload by the earlier retry limit are returned to `Pending`,
 and any pending capture waiting out a backoff is retried immediately, so a
 host fix applied with a restart takes effect without waiting up to an hour.
+With [shared claims](deployment.md#running-more-than-one-api-process) enabled, a
+starting process leaves runs that another process still owns alone.
 Transient database reads enter `CaptureRetry`, with backoff of 15 then 30
 seconds (checked by the minute worker) and at most three capture attempts by
 default. `SchemaPolling:MaxCaptureAttempts` accepts 1 through 10. Timeouts,
@@ -259,11 +261,15 @@ capture. Retries reuse that message even if a task's alias changes. When the run
 finishes, SQLite keeps its status, timestamps, counts, and published commit hash
 for run history. Git holds the published SQL and commit messages.
 
-Run one API worker for a task store. Within that worker, scheduled claims,
-run-now requests, and publication share a per-task gate. Claims recheck the
-current task and active run under that gate and save the run and scheduled slot
-in one transaction. Multiple API processes sharing the same store would need
-a shared database lease before enabling polling.
+By default, run one API worker for a task store. Within that worker, scheduled
+claims, run-now requests, and publication share a per-task gate. Claims recheck
+the current task and active run under that gate and save the run and scheduled
+slot in one transaction. Set `Coordination:SharedStore=true` in every process
+before running more than one on the same store. Tasks, runs, and each repository
+branch are then claimed through the store, and a run cancelled in one process
+stops in the process that owns it. See
+[Running more than one API process](deployment.md#running-more-than-one-api-process)
+for the limits.
 
 Regression checks use temporary SQLite databases and local Git repositories:
 `dotnet test tests/SqlDeploy.Api.Tests/SqlDeploy.Api.Tests.csproj`.

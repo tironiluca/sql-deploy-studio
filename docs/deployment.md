@@ -79,7 +79,9 @@ work is never retried automatically.
 | Migrations folder | `api/Migrations/` inside the container, mounted from `./api/Migrations` on the host | Where `.sql` migration files are read from and uploaded to. |
 | Serilog file sink path | `api/appsettings.json`, `Serilog:WriteTo:File:Args:path` | `logs/api-.log`, relative to the content root (mounted to `./logs` on the host in Docker Compose). |
 | `Deployment:MaxConcurrentTargets` | `api/appsettings.json` (default `10`) | Caps how many targets a single deployment runs against simultaneously — see [best-practices.md](best-practices.md). |
-| `Deployment:MaxConcurrentTargetsPerServer` | `api/appsettings.json` (default `2`, range 1-100) | Caps simultaneous migration sessions per SQL Server across all deployments and aliases in this API process - see [best-practices.md](best-practices.md). |
+| `Deployment:MaxConcurrentTargetsPerServer` | `api/appsettings.json` (default `2`, range 1-100) | Caps simultaneous migration sessions per SQL Server across all deployments and aliases in this API process, or across every process sharing the store when `Coordination:SharedStore` is on - see [best-practices.md](best-practices.md). |
+| `Coordination:SharedStore` | `api/appsettings.json` (default `false`) | Turns on store-side claims so several API processes on one host can share the store. See [Running more than one API process](#running-more-than-one-api-process). |
+| `Coordination:LeaseSeconds` | `api/appsettings.json` (default `90`, range 15-3600) | How long a claim lasts without renewal. Work left by a stopped process is picked up after this time. |
 | `Deployment:MaxOutputRowsPerStep`, `Deployment:MaxOutputCharactersPerStep`, `Deployment:MaxSqlLogEntries` | `api/appsettings.json` (defaults `1000`, `65536`, `5000`) | Bound the SQL output captured per migration step and stored per connection; truncation is reported in the log. |
 | `Deployment:ScheduleGraceMinutes` | `api/appsettings.json` (default `30`) | How far past its scheduled start a deployment may still begin; later than this it is cancelled (service outage) or refused (late approval). |
 | `Deployment:SchedulerIntervalSeconds` | `api/appsettings.json` (default `15`) | How often the scheduler looks for scheduled deployments that are due. |
@@ -90,6 +92,53 @@ Persistent volumes, all already compose volumes:
 - `./api/Migrations` — the migration files themselves.
 - `./logs` — application logs.
 - `./api/data` — `app.db` (SQLite), holding registered `Target`s and deployment history. Without this mount the API container's filesystem is ephemeral and that state is lost on recreation.
+
+## Running more than one API process
+
+Run one API process per store unless you have a reason not to. The default
+configuration assumes it, and one process is the simplest way to operate the
+tool.
+
+`Coordination:SharedStore=true` lets several API processes **on the same host**
+use one `app.db`. Set it to the same value in all of them, along with the same
+`Deployment:MaxConcurrentTargetsPerServer`, encryption key and
+`SchemaPolling:CheckoutDirectory`. Processes then share these claims through the
+store:
+
+| Claim | Effect |
+|---|---|
+| Polling task | A due task or run-now request is captured by one process. |
+| Polling run | Only the owner can record the run's result. A starting process leaves runs with a live owner alone. |
+| Repository and branch | One process at a time publishes to a branch. |
+| SQL Server slot | `MaxConcurrentTargetsPerServer` counts migration sessions in every process. |
+
+A claim lasts `Coordination:LeaseSeconds` and is renewed while the work runs. A
+process that cannot renew its claim stops the work before another process can
+take it over. Losing a server slot interrupts the running migration, which can
+leave the step as `NeedsReconciliation`. When a process is killed, another one
+returns its polling runs to the queue after the lease expires. Deployments,
+clone jobs, notifications and Git deliveries were already claimed through the
+store and need no extra setting.
+
+Limits to know before enabling it:
+
+- All processes must run on one host. SQLite does not support this over a
+  network share, and lease expiry uses the host clock.
+- `Deployment:MaxConcurrentDeployments` and `SchemaPolling:MaxConcurrentCaptures`
+  still apply to each process, so the totals grow with the number of processes.
+- Live log messages reach only browsers connected to the process that runs the
+  deployment. Stored logs and results are complete; reload to see them.
+- Migration files are edited under an in-process lock. Send workspace file
+  changes and backup operations to one process.
+- Processes waiting for a slot check for one a few times per second. The order
+  is not strictly first come, first served.
+
+SQLite allows one writer at a time. Adding processes gives you overlap during a
+restart, or isolation between workers. It does not raise metadata write
+throughput.
+
+To go back to one process, stop all of them, turn the setting off and start one.
+Startup then returns interrupted polling runs to the queue.
 
 ## Building the images standalone
 

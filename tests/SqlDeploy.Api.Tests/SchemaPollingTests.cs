@@ -18,7 +18,7 @@ namespace SqlDeploy.Api.Tests;
 public sealed class SchemaPollingEnvironmentCollection;
 
 [Collection("SchemaPollingEnvironment")]
-public sealed class SchemaPollingTests
+public sealed partial class SchemaPollingTests
 {
     [Fact]
     public async Task CancelRunStopsActiveCaptureAndManualRetryPreservesTerminalHistory()
@@ -1175,9 +1175,9 @@ public sealed class SchemaPollingTests
             return Task.FromResult(CreateDbContext());
         }
 
-        public SchemaPollingWorker Worker(Func<SchemaPollingTask, CancellationToken, Task<IReadOnlyCollection<SchemaSnapshotObject>>>? capture = null, INotificationService? notifications = null) =>
+        public SchemaPollingWorker Worker(Func<SchemaPollingTask, CancellationToken, Task<IReadOnlyCollection<SchemaSnapshotObject>>>? capture = null, INotificationService? notifications = null, WorkClaims? claims = null) =>
             new(this, Crypto, Configuration, NullLogger<SchemaPollingWorker>.Instance,
-                capture ?? ((_, _) => throw new InvalidOperationException("This test must not access SQL Server.")), notifications);
+                capture ?? ((_, _) => throw new InvalidOperationException("This test must not access SQL Server.")), notifications, claims);
 
         public async Task<SchemaPollingTask> AddTaskAsync()
         {

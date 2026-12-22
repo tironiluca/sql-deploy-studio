@@ -146,8 +146,10 @@ implementation actually behaves (see [overview.md](overview.md) and
   simultaneous deployments and across connection aliases (the server is
   identified by `SERVERPROPERTY('ServerName')`, not the connection string). A
   fleet of databases on one server therefore runs two at a time even when
-  `MaxConcurrentTargets` is higher. The limit is per API process; the database
-  write lock remains the cross-process guard. Raise it for large servers.
+  `MaxConcurrentTargets` is higher. The limit is per API process unless
+  [`Coordination:SharedStore`](deployment.md#running-more-than-one-api-process)
+  is enabled; the database write lock guards each database either way. Raise
+  the limit for large servers.
 - SQL output is bounded so a large result set cannot exhaust memory or the
   history database: each migration step keeps at most
   `Deployment:MaxOutputRowsPerStep` rows (default 1000, max 10000) and

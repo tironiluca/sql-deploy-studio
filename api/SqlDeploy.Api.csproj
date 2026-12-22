@@ -21,6 +21,7 @@
   </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="SqlDeploy.Api.Tests" />
+    <InternalsVisibleTo Include="SqlDeploy.ClaimProbe" />
     <EmbeddedResource Include="Services/Sql/*.sql" />
   </ItemGroup>
   <ItemGroup>
