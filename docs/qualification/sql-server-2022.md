@@ -10,9 +10,10 @@ cases in the [P1 runbook](p1.md) remain **NOT RUN**.
 | Item | Value |
 |---|---|
 | Engines | SQL Server 2022 16.0.4335.5 Developer (two Linux containers), PostgreSQL 16.15, MySQL 8.0.46 |
+| Drivers | Microsoft.Data.SqlClient 5.2.3, Npgsql 10.0.4, MySqlConnector 2.6.2 |
 | Host | Ubuntu cloud container, 4 virtual CPUs, shared by the tests and the database servers |
 | Application | .NET SDK 10.0.116; HTTP API, planner, worker and scheduler in one test process; test identities instead of Windows sign-in |
-| Full .NET suite | 1,266 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
+| Full .NET suite | 1,313 passed, 0 failed, 1 skipped (the SqlPackage comparison needs integrated authentication) |
 | Windows | `sql-server-qualification.yml` on LocalDB 17.0.4025.3, commit `a4b8468`: 103 of 103 passed, none skipped, including the SqlPackage comparison |
 
 LocalDB runs the classes listed in `scripts/test-sql-server-qualification.ps1`.
@@ -22,15 +23,19 @@ The other classes below ran on SQL Server 2022 only.
 
 | Issue | Tested on SQL Server | Test class | Still open |
 |---|---|---|---|
+| [#14](https://github.com/tironiluca/sql-deploy-studio/issues/14) connection entries | Two credentials of one connection run as their own database login, on all three engines. A credential that is replaced, expired, disabled or read-only is refused and never swapped for the other. A second person sees neither the credentials nor their server and color. Everything survives a restart. Text on entry colors has a contrast of at least 4.5:1 in both themes, on desktop and phone widths. | `ConnectionEntryTests`; browser `connection-entries` | Nothing engine-specific known |
+| [#15](https://github.com/tironiluca/sql-deploy-studio/issues/15) parameters | Every type at its limits, NULL and quoted names arrive exactly as entered, in scripts and in single SELECTs. Refused input runs nothing. Entered values are in no table of the store. | `QueryAssetSqlTests` | Nothing engine-specific known |
 | [#17](https://github.com/tironiluca/sql-deploy-studio/issues/17) releases | Frozen SQL runs in every stage after its draft was changed and deleted. Changed targets or validations need a new plan. An empty selection freezes concrete versions. Review, approval, checks and attempt refer to the same release and plan. | `ReviewedPipelineSqlTests` | Intended host |
 | [#18](https://github.com/tironiluca/sql-deploy-studio/issues/18) validation | Passing, failing, timed-out, wrongly shaped and oversized checks. A failed postcheck blocks the next stage, and only a reviewed rollback undoes the change. | `ReviewedPipelineSqlTests`, `MigrationIntegritySqlTests` | Intended host |
 | [#19](https://github.com/tironiluca/sql-deploy-studio/issues/19) policies | Two distinct approvers, a freeze waived only for the named release, an expired exception, a window that closes before the worker starts. | `ReviewedPipelineSqlTests` | Real AD users |
 | [#20](https://github.com/tironiluca/sql-deploy-studio/issues/20) rollout | Canary observation continues after a restart. Each later batch needs release and approval. A failed canary stops the wider batches. | `ReviewedPipelineSqlTests` | Intended host |
 | [#21](https://github.com/tironiluca/sql-deploy-studio/issues/21) Up/Down | A failing or missing Down is never reported as verified, on all three engines. | `FleetSqlIntegrationTests`, `NativeFleetTests` | Representative scripts |
 | [#22](https://github.com/tironiluca/sql-deploy-studio/issues/22) reference data | Compare, select, deploy and reverse through review. Stale rows are rejected. | `SchemaEvidenceSqlTests` | Nothing engine-specific known |
+| [#23](https://github.com/tironiluca/sql-deploy-studio/issues/23) Git releases | Pinned import, and a draft pull request that is interrupted at eight points and still created once. Conflicts, revoked access and a changed credential are refused. Uses a [local Git host](#git-host-for-23-and-28). | `GitDeliveryHttpTests` | A real repository and scoped token |
 | [#25](https://github.com/tironiluca/sql-deploy-studio/issues/25) templates | An interrupted backfill keeps its data and checkpoint together. It resumes only with the identical script, without skipped or repeated rows. | `ReviewedPipelineSqlTests` | Chunk size on a representative table |
 | [#26](https://github.com/tironiluca/sql-deploy-studio/issues/26) clones | Masked subset, broken subset in quarantine, cancellation during the copy, expiry, and cleanup that needs the ownership marker. | `SchemaEvidenceSqlTests` | Representative schema |
 | [#27](https://github.com/tironiluca/sql-deploy-studio/issues/27) exporters | Comparison and [decision](../schema-polling.md#exporter-decision). | `SqlServerP1QualificationTests` | Representative private catalog |
+| [#28](https://github.com/tironiluca/sql-deploy-studio/issues/28) polling | The hosted worker publishes one scope. The same database gives the same files. A lost connection is retried with its original scope, a missing permission is not. A pending export keeps its content through a rejected, a read-only and a new token. | `SchemaPollingTests` | A real repository, the service identity and the actual schedule |
 | [#29](https://github.com/tironiluca/sql-deploy-studio/issues/29) notifications | Real SMTP and HTTPS receivers on the same host that fail, redirect and recover. A restart, a revoked membership and a complete log replay. | `NotificationSqlTests` | Teams, Slack and a mail provider |
 | [#30](https://github.com/tironiluca/sql-deploy-studio/issues/30) telemetry | [Measured below](#fleet-load). `dotnet-counters` read the metrics from the running process. | `OperationsLoadSqlTests` | Intended collector and IIS |
 | [#31](https://github.com/tironiluca/sql-deploy-studio/issues/31) drift | Drift found, excepted by exact finding, and removed only by a reviewed release. | `SchemaEvidenceSqlTests` | Representative schema |
@@ -54,6 +59,30 @@ The other classes below ran on SQL Server 2022 only.
   `Failed` when the [rollback is proven](../migrations.md#database-write-locking-and-transactions).
   `MigrationRollbackSqlTests` runs 18 errors that must not hold the database, and 12
   scripts and 2 lost connections that still must.
+
+- A repository that redirects to another host received the repository token there, in
+  schema polling and branch discovery.
+- A polling login that lost `VIEW DEFINITION` saw an empty database. Polling would have
+  committed that as the removal of every object. The capture now fails.
+- Outside Windows, polling gave up at once when a connection was refused or broke. It
+  now retries.
+- A pull request API that answered with a sign-in page left a delivery locked for five
+  minutes.
+- Typed parameters changed some values without a message: `1,5` became 15, `12:30`
+  became a time today, and a date with an offset moved to the server's time zone. They
+  are now [refused](../workspaces.md#typed-query-parameters-and-comparison-presets).
+- Testing an expired or disabled credential blamed the network or the password.
+- On an entry with its own color, the success or failure mark of a query result could be
+  invisible.
+
+## Git host for #23 and #28
+
+The tests start a Git server on the same machine. It speaks HTTPS with its own
+certificate, checks tokens with read and write permission, and answers the pull request
+calls of `github.com` and `dev.azure.com`. It can also refuse a request or drop the
+answer. The application uses its normal URLs, reached through a local proxy. This
+covers the Git protocol, authentication and recovery. It does not cover branch
+policies, token scopes, rate limits or the network of a real provider.
 
 ## Fleet load
 

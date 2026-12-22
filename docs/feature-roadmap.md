@@ -52,8 +52,7 @@ presets are implemented; see
 [workspaces.md](workspaces.md#typed-query-parameters-and-comparison-presets).
 Data values are bound separately from quoted identifiers, unresolved placeholders
 are rejected and entered values are excluded from saved assets and history.
-The tests cover it on a real SQL Server; authorized profiles on the intended server
-remain outstanding. Personal notification preferences remain part of F27's scoped routing.
+F04 to F06 were [tested on the real engines](qualification/sql-server-2022.md). Personal notification preferences remain part of F27's scoped routing.
 
 ## M3 Reviewed releases and deployment validation
 
@@ -106,7 +105,9 @@ compared rows under a table lock. It was [tested on SQL Server 2022](qualificati
 F19 pinned Git release imports and durable review-branch/draft PR publishing are
 implemented; see [git-releases.md](git-releases.md). Imported artifacts use the
 same freezing/planning/approval path, and retryable publishing preserves its
-original SQL payload, base and branch. Live repository qualification is pending.
+original SQL payload, base and branch. Import, publishing and recovery were
+[tested against a local Git host](qualification/sql-server-2022.md#git-host-for-23-and-28).
+A run with a real repository and a scoped token is pending.
 
 F20 scoped CI identities, idempotent release/plan/deployment submission, status
 polling and evidence exports are implemented; see [automation.md](automation.md).
@@ -146,7 +147,8 @@ Task-scope baselines, immutable claimed options, bounded transient capture
 retries, secret redaction, and credential-guide alignment are implemented; see
 [schema-polling.md](schema-polling.md). Local Git fixture tests cover unchanged
 exports, scope revisions, retry exclusion, immutable payloads/messages, and
-credential redaction.
+credential redaction. The hosted worker was also
+[tested over HTTPS with live databases](qualification/sql-server-2022.md#git-host-for-23-and-28).
 
 SqlPackage and the in-process reader were compared on the same synthetic database;
 see the [exporter decision](schema-polling.md#exporter-decision). Still required:
@@ -231,8 +233,8 @@ evidence is still needed for new features and deployment readiness:
 | Area | Required evidence |
 |---|---|
 | Hosting and access | Verify real Windows/AD and Negotiate behavior in the intended host, project/group changes, environment grants, profile selection, and access revocation across REST, MCP, background jobs, exports, and live/replayed events. |
-| Connections | Same-server grouping, distinct instance/port handling, missing metadata, search/favorites, saved grouping, independent colors for entries addressing one target, browser persistence, and readable light/dark headers. |
-| Reusable assets | Local API, upgrade and browser tests cover parameter definitions, value exclusion, workspace roles, snippet conflicts and preset persistence. Still qualify typed bindings, NULL handling and quoted identifiers on the intended SQL Server using authorized profiles. |
+| Connections | [Tested on SQL Server, PostgreSQL and MySQL](qualification/sql-server-2022.md): grouping, entries of one target with their own login and color, expired and revoked credentials, a second person, and readable headers in both themes and on phones. Nothing engine-specific is known to be open. |
+| Reusable assets | [Tested on SQL Server](qualification/sql-server-2022.md): exact values of every type, NULL, quoted identifiers, refused input, roles, preset persistence and value exclusion. Nothing engine-specific is known to be open. |
 | Execution controls | Automated runs on a SQL Server cover bounded output, per-server slots across databases, and mid-command and between-migration cancellation. Still needed on a disposable representative target: hard process termination around SQL commit, pause and cancel through the intended IIS host, server limits under real fleet load, and reconciliation before rerun. |
 | Reproducibility | Draft edits/deletion after approval, changed profile/policy bindings, stale history, and promotion of the same immutable release. |
 | Validation | Typed scalar and zero-row assertions, timeout/error/result-shape failures, bounded evidence, and blocked downstream stages after a failed postcheck. |
