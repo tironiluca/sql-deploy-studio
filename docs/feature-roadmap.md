@@ -255,8 +255,9 @@ targets after measuring the real fleet.
 
 ## Later scope requiring a concrete need
 
-[Proposed decisions](platform-decisions.md) record the evidence, options and
-conditions for the conditional work below and in F30.
+Five areas of the conditional work below and in F30 are deferred. The
+[decisions](platform-decisions.md) record the evidence, the options and the
+conditions for reopening each area.
 
 Revisit server-level objects, permission and SQL Agent job comparison,
 and specialized SQL Server features. PostgreSQL and MySQL support native
