@@ -154,7 +154,7 @@ try {
 }
 finally {
     Stop-Package
-    foreach ($server in $servers) { try { & $server.Stop } catch { Write-Warning "Could not stop a disposable server: $_" } }
+    foreach ($server in $servers) { try { Stop-DisposableServer $server } catch { Write-Warning "Could not stop a disposable server: $_" } }
     if ($instanceCreated) {
         & $localDb stop $instance -k | Out-Null
         & $localDb delete $instance | Out-Null

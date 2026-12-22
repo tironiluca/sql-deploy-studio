@@ -35,7 +35,13 @@ function Invoke-ServerTool([string]$File, [string[]]$Arguments, [hashtable]$Envi
     finally { $process.Dispose() }
 }
 
-# Windows releases the files of a stopped server a moment after its processes end.
+function Stop-DisposableServer([hashtable]$Server) {
+    if ($Server.Control) { Invoke-ServerTool $Server.Control @('-D', $Server.Data, '-m', 'immediate', '-w', 'stop'); return }
+    if (-not $Server.Process.HasExited) { $Server.Process.Kill($true); $Server.Process.WaitForExit() }
+    $Server.Process.Dispose()
+}
+
+# Windows can release the files of a stopped server a moment after its processes end.
 function Remove-ServerFolder([string]$Path) {
     $until = [DateTime]::UtcNow.AddSeconds(30)
     while ($true) {
@@ -62,14 +68,9 @@ function Start-DisposablePostgreSql([string]$Bin, [string]$Root) {
 
     $control = Join-Path $Bin 'pg_ctl'
     Invoke-ServerTool $control @('-D', $data, '-l', (Join-Path $Root 'postgresql.log'), '-w', '-t', '90', 'start')
-    $main = Get-Process -Id ([int](Get-Content -LiteralPath (Join-Path $data 'postmaster.pid') -TotalCount 1))
-    $server = @{ Stop = {
-        Invoke-ServerTool $control @('-D', $data, '-m', 'immediate', '-w', 'stop')
-        # pg_ctl returns when the PID file is gone, shortly before the process ends.
-        if (-not $main.WaitForExit(30000)) { throw 'PostgreSQL did not stop within 30 seconds.' }
-    }.GetNewClosure() }
+    $server = @{ Control = $control; Data = $data }
     try { Invoke-ServerTool (Join-Path $Bin 'createdb') @('-h', '127.0.0.1', '-p', "$port", '-U', 'smoke', 'smoke') @{ PGPASSWORD = $secret } }
-    catch { & $server.Stop; throw }
+    catch { Stop-DisposableServer $server; throw }
     $server.ConnectionString = "Host=127.0.0.1;Port=$port;Database=smoke;Username=smoke;Password=$secret;SSL Mode=Require"
     $server
 }
@@ -85,7 +86,7 @@ function Start-DisposableMySql([string]$Bin, [string]$Root) {
     $arguments = @('--no-defaults', "--datadir=$data", "--port=$port", '--bind-address=127.0.0.1', '--mysqlx=OFF', "--init-file=$setup", "--log-error=$(Join-Path $Root 'mysql.log')")
     if (-not $IsWindows) { $arguments += "--socket=$(Join-Path $Root 'mysql.sock')" }
     $process = Start-ServerTool $mysqld $arguments
-    $server = @{ Stop = { if (-not $process.HasExited) { $process.Kill($true); $process.WaitForExit() } $process.Dispose() }.GetNewClosure() }
+    $server = @{ Process = $process }
     try {
         # The server opens its port only after it has run the setup file.
         $until = [DateTime]::UtcNow.AddSeconds(90)
@@ -97,7 +98,7 @@ function Start-DisposableMySql([string]$Bin, [string]$Root) {
             finally { $probe.Dispose() }
         }
     }
-    catch { & $server.Stop; throw }
+    catch { Stop-DisposableServer $server; throw }
     $server.ConnectionString = "Server=127.0.0.1;Port=$port;Database=smoke;User ID=smoke;Password=$secret;SSL Mode=Required"
     $server
 }
