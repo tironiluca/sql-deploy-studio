@@ -23,7 +23,7 @@ jobs:
     outputs:
       relevant: ${{ steps.filter.outputs.relevant }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -74,13 +74,13 @@ jobs:
       SQLDEPLOY_TEST_POSTGRES_CONNECTION: 'Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=studio_ci_fixture_password;SSL Mode=Disable'
       SQLDEPLOY_TEST_MYSQL_CONNECTION: 'Server=127.0.0.1;Port=3306;Database=studio_integration;User ID=root;Password=studio_ci_fixture_password;SSL Mode=Required'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
