@@ -5,7 +5,7 @@ on:
     paths:
       - 'api/**'
       - 'web/**'
-      - 'scripts/*standalone.ps1'
+      - 'scripts/*standalone*.ps1'
       - '.github/workflows/standalone-smoke.yml'
       - '.github/release-draft.json'
   push:
@@ -34,9 +34,9 @@ jobs:
       - name: Build Windows ZIP
         shell: pwsh
         run: ./scripts/publish-standalone.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip')
-      - name: Launch the package and verify LocalDB after restart
+      - name: Launch the package and verify SQL Server, PostgreSQL and MySQL after restart
         shell: pwsh
-        run: ./scripts/test-standalone.ps1 -Archive (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip')
+        run: ./scripts/test-standalone.ps1 -Archive (Join-Path $env:RUNNER_TEMP 'SqlDeployStudio-win-x64.zip') -RequireAllEngines
 
       - name: Record verified package checksum
         shell: pwsh

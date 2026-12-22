@@ -1,6 +1,10 @@
-param([Parameter(Mandatory)][string]$Archive)
+# Tests the packaged Windows application with isolated SQL Server LocalDB, and with
+# disposable PostgreSQL and MySQL servers when their programs are installed.
+# -RequireAllEngines fails when one of them is missing instead of leaving it out.
+param([Parameter(Mandatory)][string]$Archive, [switch]$RequireAllEngines)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'standalone-databases.ps1')
 if (-not $IsWindows) { throw 'The standalone smoke test requires Windows and SQL Server LocalDB.' }
 
 $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'SqlDeployStudio'
@@ -19,6 +23,7 @@ $instance = 'SqlDeploySmoke_' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $scratch = [IO.Directory]::CreateTempSubdirectory('sql-deploy-smoke-').FullName
 $app = $null
 $instanceCreated = $false
+$servers = @()
 
 function Start-Package {
     # Each launch gets a new ephemeral port and session. Never read a previous
@@ -85,39 +90,71 @@ try {
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="root"') {
         throw 'The packaged frontend did not load.'
     }
-    $connectionString = "Server=(localdb)\$instance;Database=master;Integrated Security=true;TrustServerCertificate=true"
-    $discoveryBody = @{ connectionString = $connectionString } | ConvertTo-Json -Compress
-    $discovery = Invoke-RestMethod -Uri "$($session.Url)/api/targets/discover-databases" -Method Post `
-        -Headers $session.Headers -ContentType 'application/json' -Body $discoveryBody -TimeoutSec 30
-    if ($discovery.engine -ne 'SQL Server' -or $discovery.currentDatabase -ne 'master') {
-        throw 'Database discovery did not identify the isolated LocalDB connection.'
-    }
-    $body = @{
-        name = 'Standalone smoke target'
-        connectionString = $connectionString
-        tags = @()
-    } | ConvertTo-Json -Compress
-    $target = Invoke-RestMethod -Uri "$($session.Url)/api/targets" -Method Post `
-        -Headers $session.Headers -ContentType 'application/json' -Body $body -TimeoutSec 20
-    if (-not $target.id) { throw 'The application did not create the disposable connection.' }
 
-    function Test-LocalConnection($session, $targetId) {
-        $result = Invoke-RestMethod -Uri "$($session.Url)/api/targets/$targetId/test" -Method Post `
-            -Headers $session.Headers -TimeoutSec 20
-        if (-not $result.succeeded -or $result.database -ne 'master') { throw 'LocalDB connection check failed.' }
+    $connections = @(@{
+        Engine = 'sqlserver'; Label = 'SQL Server'; Database = 'master'
+        ConnectionString = "Server=(localdb)\$instance;Database=master;Integrated Security=true;TrustServerCertificate=true"
+    })
+    $installed = @(
+        @{ Engine = 'postgresql'; Label = 'PostgreSQL'; Start = 'Start-DisposablePostgreSql'
+           Program = Find-ServerTool 'initdb' @($env:PGBIN, "$env:ProgramFiles\PostgreSQL\*\bin") }
+        @{ Engine = 'mysql'; Label = 'MySQL'; Start = 'Start-DisposableMySql'
+           Program = Find-ServerTool 'mysqld' @("$env:ProgramFiles\MySQL\MySQL Server *\bin", 'C:\tools\mysql\*\bin') }
+    )
+    foreach ($engine in $installed) {
+        if (-not $engine.Program) {
+            if ($RequireAllEngines) { throw "$($engine.Label) is not installed." }
+            Write-Output "$($engine.Label) is not installed; its check is left out."
+            continue
+        }
+        Write-Output "$($engine.Label): $((& $engine.Program --version) -join ' ')"
+        $server = & $engine.Start (Split-Path -Parent $engine.Program) $scratch
+        $servers += $server
+        $connections += @{ Engine = $engine.Engine; Label = $engine.Label; Database = 'smoke'; ConnectionString = $server.ConnectionString }
     }
 
-    Test-LocalConnection $session $target.id
+    foreach ($connection in $connections) {
+        $discoveryBody = @{ connectionString = $connection.ConnectionString; engine = $connection.Engine } | ConvertTo-Json -Compress
+        $discovery = Invoke-RestMethod -Uri "$($session.Url)/api/targets/discover-databases" -Method Post `
+            -Headers $session.Headers -ContentType 'application/json' -Body $discoveryBody -TimeoutSec 30
+        if ($discovery.engine -ne $connection.Label -or $discovery.currentDatabase -ne $connection.Database) {
+            throw "Database discovery did not identify the isolated $($connection.Label) connection."
+        }
+        $body = @{
+            name = "Standalone smoke $($connection.Label)"
+            engine = $connection.Engine
+            connectionString = $connection.ConnectionString
+            tags = @()
+        } | ConvertTo-Json -Compress
+        $target = Invoke-RestMethod -Uri "$($session.Url)/api/targets" -Method Post `
+            -Headers $session.Headers -ContentType 'application/json' -Body $body -TimeoutSec 20
+        if (-not $target.id) { throw "The application did not create the disposable $($connection.Label) connection." }
+        $connection.Id = $target.id
+    }
+
+    function Test-Connections($session) {
+        foreach ($connection in $connections) {
+            $result = Invoke-RestMethod -Uri "$($session.Url)/api/targets/$($connection.Id)/test" -Method Post `
+                -Headers $session.Headers -TimeoutSec 20
+            if (-not $result.succeeded -or $result.database -ne $connection.Database) { throw "$($connection.Label) connection check failed." }
+        }
+    }
+
+    Test-Connections $session
     Stop-Package
     $session = Start-Package
-    $persisted = Invoke-RestMethod -Uri "$($session.Url)/api/targets/$($target.id)" `
-        -Headers $session.Headers -TimeoutSec 15
-    if ($persisted.name -ne 'Standalone smoke target') { throw 'Connection metadata did not survive restart.' }
-    Test-LocalConnection $session $target.id
-    Write-Output 'Windows standalone ZIP served the frontend, discovered isolated LocalDB, and connected before and after restart.'
+    foreach ($connection in $connections) {
+        $persisted = Invoke-RestMethod -Uri "$($session.Url)/api/targets/$($connection.Id)" `
+            -Headers $session.Headers -TimeoutSec 15
+        if ($persisted.name -ne "Standalone smoke $($connection.Label)") { throw "$($connection.Label) connection metadata did not survive restart." }
+    }
+    Test-Connections $session
+    Write-Output "$([Environment]::OSVersion.VersionString), package $((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)"
+    Write-Output "Windows standalone ZIP served the frontend, discovered and connected to $($connections.Label -join ', ') before and after restart."
 }
 finally {
     Stop-Package
+    foreach ($server in $servers) { try { & $server.Stop } catch { Write-Warning "Could not stop a disposable server: $_" } }
     if ($instanceCreated) {
         & $localDb stop $instance -k | Out-Null
         & $localDb delete $instance | Out-Null
