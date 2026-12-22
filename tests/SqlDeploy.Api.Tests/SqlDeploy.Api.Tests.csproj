@@ -10,7 +10,7 @@
     <None Include="../fixtures/connection-strings.json" Link="connection-strings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/schema-compare-rules.json" Link="schema-compare-rules.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/getting-started/**/*.sql" Link="getting-started/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
     <PackageReference Include="coverlet.collector" Version="6.0.4">
       <PrivateAssets>all</PrivateAssets>
