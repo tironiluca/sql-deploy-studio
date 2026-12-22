@@ -89,6 +89,8 @@ builder.Services.AddSingleton<INotificationService>(sp=>sp.GetRequiredService<No
 builder.Services.AddHostedService<LegacyNotificationWorker>();
 builder.Services.AddHttpClient("scoped-notifications",client=>client.Timeout=TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseDefaultCredentials=false});
+builder.Services.AddHttpClient(GitReleaseService.HttpClientName,client=>client.Timeout=TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
 builder.Services.AddSingleton<IScopedNotificationTransport,ScopedNotificationTransport>();
 builder.Services.AddHostedService<NotificationDeliveryWorker>();
 builder.Services.AddSingleton<MigrationStatusService>();

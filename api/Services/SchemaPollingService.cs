@@ -981,11 +981,18 @@ internal static class GitProcess
     {
         // Injected via env, never argv or disk, so the token never appears in
         // a process listing or a checked-out git config file.
-        ["GIT_CONFIG_COUNT"] = "1",
+        ["GIT_CONFIG_COUNT"] = "3",
         ["GIT_CONFIG_KEY_0"] = "http.extraHeader",
         ["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + personalAccessToken)),
     };
 
+        // After a redirect Git sends this header to the new host as well, so a
+        // repository that moved must be configured with its new URL.
+        ["GIT_CONFIG_KEY_1"] = "http.followRedirects",
+        ["GIT_CONFIG_VALUE_1"] = "false",
+        // Only this token identifies the application, never one stored on the host.
+        ["GIT_CONFIG_KEY_2"] = "credential.helper",
+        ["GIT_CONFIG_VALUE_2"] = "",
     public static async Task<(int ExitCode, string Output)> RunAsync(string? gitExecutable, string workingDirectory, string[] args, IDictionary<string, string?> env, CancellationToken ct, int allowExitCode = 0, string? standardInput = null)
     {
         var start = new ProcessStartInfo(gitExecutable ?? "git") { WorkingDirectory = workingDirectory, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = standardInput is not null, StandardInputEncoding=standardInput is null?null:new UTF8Encoding(false), StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8, UseShellExecute = false, CreateNoWindow = true };

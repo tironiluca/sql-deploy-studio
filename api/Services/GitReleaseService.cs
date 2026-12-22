@@ -9,6 +9,7 @@ namespace SqlDeploy.Api.Services;
 
 public sealed class GitReleaseService(IConfiguration configuration)
 {
+    internal const string HttpClientName="git-releases";
     internal static void ValidateCommit(string commit) {
         if(commit is null || !Regex.IsMatch(commit,"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\\z"))throw new InvalidOperationException("Pin a full 40- or 64-character commit SHA; branch and tag names are not release sources.");
     }
@@ -26,8 +27,6 @@ public sealed class GitReleaseService(IConfiguration configuration)
     }
     internal static Dictionary<string,string?> EnvironmentFor(string token) {
         var env=GitProcess.BasicAuthEnv(token);
-        env["GIT_CONFIG_COUNT"]="3";env["GIT_CONFIG_KEY_1"]="http.followRedirects";env["GIT_CONFIG_VALUE_1"]="false";
-        env["GIT_CONFIG_KEY_2"]="credential.helper";env["GIT_CONFIG_VALUE_2"]="";
         env["GIT_CONFIG_NOSYSTEM"]="1";env["GIT_CONFIG_GLOBAL"]=OperatingSystem.IsWindows()?"NUL":"/dev/null";env["GIT_CONFIG_PARAMETERS"]=null;
         return env;
     }
@@ -117,11 +116,18 @@ public sealed class GitReleaseService(IConfiguration configuration)
             if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Pull request API returned HTTP {(int)response.StatusCode}. The review branch is retained; retry after checking repository permission.");
             return await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken:ct);
         }
-        var found=await Send(HttpMethod.Get,endpoint.Api+separator+query);var entries=azure?found.GetProperty("value"):found;
-        JsonElement pull;
-        if(entries.GetArrayLength()>0)pull=entries[0];
-        else pull=await Send(HttpMethod.Post,endpoint.Api,azure?(object)new{sourceRefName="refs/heads/"+sourceBranch,targetRefName="refs/heads/"+targetBranch,title,isDraft=true,description="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."}:new{head=sourceBranch,@base=targetBranch,title,draft=true,body="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."});
-        var link=azure?endpoint.Web.TrimEnd('/')+"/pullrequest/"+pull.GetProperty("pullRequestId").GetInt32():pull.GetProperty("html_url").GetString()!;
+        string link;
+        try {
+            var found=await Send(HttpMethod.Get,endpoint.Api+separator+query);var entries=azure?found.GetProperty("value"):found;
+            if(entries.ValueKind!=JsonValueKind.Array)throw new JsonException();
+            JsonElement pull;
+            if(entries.GetArrayLength()>0)pull=entries[0];
+            else pull=await Send(HttpMethod.Post,endpoint.Api,azure?(object)new{sourceRefName="refs/heads/"+sourceBranch,targetRefName="refs/heads/"+targetBranch,title,isDraft=true,description="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."}:new{head=sourceBranch,@base=targetBranch,title,draft=true,body="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."});
+            link=azure?endpoint.Web.TrimEnd('/')+"/pullrequest/"+pull.GetProperty("pullRequestId").GetInt32():pull.GetProperty("html_url").GetString()!;
+        }catch(Exception ex) when(ex is JsonException or KeyNotFoundException) {
+            // For example a sign-in page: Azure DevOps sends one, with a success status, for a token it does not accept.
+            throw new InvalidOperationException("The pull request API did not return the expected data. The review branch is retained; check that the repository token is valid and may create pull requests, then retry.");
+        }
         if(!Uri.TryCreate(link,UriKind.Absolute,out var url) || url.Scheme!="https" || url.Host!=new Uri(endpoint.Web).Host)throw new InvalidOperationException("The pull request response contains an invalid review URL.");
         return link;
     }
