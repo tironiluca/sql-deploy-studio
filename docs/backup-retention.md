@@ -21,7 +21,7 @@ the archive.
 An archive contains:
 
 - a consistent copy of the SQLite metadata taken with SQLite's online backup API
-  (no sidecar files to collect);
+  and then compacted, without unused pages (no sidecar files to collect);
 - the application encryption key, as `recovered-key.b64`;
 - `Migrations/` and `WorkspaceMigrations/` SQL files and their
   `.sql-deploy-metadata.json` files; and
@@ -164,6 +164,16 @@ captured-SQL and log cleanup. What is always kept:
   change what a release would execute.
 
 Each review covers at most 500 entries per category and states when more remain.
+A long history needs many batches: 5,000 runs with three captured scripts and ten
+log lines each took 60. Applying a batch blocks other writes to the metadata store
+for as long as it runs, about half a second at that size
+([measurements](qualification/sql-server-2022.md#retention-on-a-long-history)).
+
+Retention does not make the metadata file smaller. SQLite keeps the space and uses
+it for new records, and removed text stays in the file until it is overwritten. To
+remove it at once, stop the application and run `VACUUM` on the metadata file.
+Archives created after the cleanup do not contain removed text; older archives do.
+
 The reference scan is capped at 20 MiB of stored references; above that, preview
 returns `422` and asks you to keep snapshot and release artifacts or plan a
 separately reviewed offline cleanup. The audit API remains append-only; stronger

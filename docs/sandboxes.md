@@ -155,6 +155,7 @@ schema is captured when background work starts.
 Local tests cover scoped controls, concurrent claims, interrupted/expired states,
 typed filters, compatible masks, external module rejection and browser lifecycle.
 The SQL integration test for masked subsets and ownership checks requires
-`SQLDEPLOY_TEST_SQL_CONNECTION`. Real copy cancellation, hard termination,
-quarantine/alias access and database deletion must still be qualified on the
-approved disposable SQL Server. A schema snapshot is not a database backup.
+`SQLDEPLOY_TEST_SQL_CONNECTION`. Copy cancellation, quarantine, expiry and
+database deletion were [tested on SQL Server 2022](qualification/sql-server-2022.md). Hard process termination
+during a copy must still be qualified on the approved disposable SQL Server. A
+schema snapshot is not a database backup.

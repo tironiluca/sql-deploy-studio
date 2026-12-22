@@ -15,7 +15,7 @@ namespace SqlDeploy.Api.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "8.0.32");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("SqlDeploy.Api.Models.ApiSubmission", b =>
                 {
@@ -516,14 +516,14 @@ namespace SqlDeploy.Api.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("TargetIds")
+                    b.PrimitiveCollection<string>("TargetIds")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ToVersion")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Versions")
+                    b.PrimitiveCollection<string>("Versions")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -2080,6 +2080,10 @@ namespace SqlDeploy.Api.Persistence.Migrations
                     b.Property<int>("ChangedCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ClaimToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CommitHash")
                         .HasColumnType("TEXT");
 
@@ -2231,7 +2235,7 @@ namespace SqlDeploy.Api.Persistence.Migrations
                     b.Property<int>("ObjectCount")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("ObjectTypes")
+                    b.PrimitiveCollection<string>("ObjectTypes")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -2305,7 +2309,7 @@ namespace SqlDeploy.Api.Persistence.Migrations
                     b.Property<string>("ServerAlias")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Tags")
+                    b.PrimitiveCollection<string>("Tags")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -2390,6 +2394,30 @@ namespace SqlDeploy.Api.Persistence.Migrations
                     b.HasIndex("DeploymentId", "TargetId", "CreatedAtUtc");
 
                     b.ToTable("ValidationEvidence");
+                });
+
+            modelBuilder.Entity("SqlDeploy.Api.Models.WorkClaim", b =>
+                {
+                    b.Property<string>("Resource")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AcquiredAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Resource");
+
+                    b.ToTable("WorkClaims");
                 });
 
             modelBuilder.Entity("SqlDeploy.Api.Models.ConnectionProfile", b =>

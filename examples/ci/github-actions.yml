@@ -1,0 +1,62 @@
+# Example only. GitHub runs workflows from .github/workflows, so this file does
+# nothing until you copy it there. See docs/automation.md for the setup.
+#
+# Before the first run:
+# - Create a GitHub environment named sql-deploy, limited to protected branches.
+#   Add the secret SQLDEPLOY_CI_TOKEN and the variables SQLDEPLOY_URL (HTTPS) and
+#   SQLDEPLOY_WORKSPACE (project:<id>).
+# - Add a self-hosted runner that can reach the private API. Use a private
+#   repository: anyone who can run a workflow can run code on that runner.
+# - Replace the placeholder versions and IDs in release-request.json and
+#   plan-request.json.
+#
+# The job submits a request and waits. A person approves it in SQL Deploy Studio.
+name: Submit reviewed database deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload-evidence:
+        description: Upload evidence. It contains release SQL and is visible to everyone with access to this repository.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: [self-hosted, sql-deploy]
+    environment: sql-deploy
+    # Longer than the script's own wait, so the script reports a timeout itself.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Submit and wait for a person to approve
+        shell: pwsh
+        env:
+          SQLDEPLOY_CI_TOKEN: ${{ secrets.SQLDEPLOY_CI_TOKEN }}
+          SQLDEPLOY_URL: ${{ vars.SQLDEPLOY_URL }}
+          SQLDEPLOY_WORKSPACE: ${{ vars.SQLDEPLOY_WORKSPACE }}
+          # "Re-run jobs" keeps the run ID, so a retry resumes the same deployment.
+          # Starting the workflow again submits a new one.
+          SQLDEPLOY_RUN_KEY: github-${{ github.run_id }}
+          SQLDEPLOY_EVIDENCE_FILE: ${{ runner.temp }}/deployment-evidence.json
+        run: |
+          ./examples/ci/submit-release.ps1 `
+            -BaseUri $env:SQLDEPLOY_URL `
+            -Workspace $env:SQLDEPLOY_WORKSPACE `
+            -RunKey $env:SQLDEPLOY_RUN_KEY `
+            -ReleaseRequestFile examples/ci/release-request.json `
+            -PlanRequestFile examples/ci/plan-request.json `
+            -EvidenceFile $env:SQLDEPLOY_EVIDENCE_FILE
+      - name: Upload evidence
+        if: ${{ always() && inputs.upload-evidence }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-evidence
+          path: ${{ runner.temp }}/deployment-evidence.json
+          if-no-files-found: ignore
+          retention-days: 5

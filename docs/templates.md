@@ -74,4 +74,5 @@ for a measured disposable sandbox. Local tests parse generated SQL with
 [Microsoft ScriptDom](https://www.nuget.org/packages/Microsoft.SqlServer.TransactSql.ScriptDom/170.191.0)
 and cover template scope, stale revisions and immutable typed stage plans. The
 SQL integration check requires `SQLDEPLOY_TEST_SQL_CONNECTION`; absence of that
-variable does not qualify real checkpoint/locking/recovery behavior. Native template integration tests use `SQLDEPLOY_TEST_POSTGRES_CONNECTION` and `SQLDEPLOY_TEST_MYSQL_CONNECTION`; run with disposable databases.
+variable does not qualify real checkpoint/locking/recovery behavior; see the
+[SQL Server 2022 results](qualification/sql-server-2022.md). Native template integration tests use `SQLDEPLOY_TEST_POSTGRES_CONNECTION` and `SQLDEPLOY_TEST_MYSQL_CONNECTION`; run with disposable databases.

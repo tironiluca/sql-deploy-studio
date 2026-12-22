@@ -40,4 +40,29 @@ public sealed class ManagedBackupTests
         using var folder=new TempFolder();using var buffer=new MemoryStream();using(var zip=new ZipArchive(buffer,ZipArchiveMode.Create,true)){foreach(var path in new[]{"metadata.db","recovered-key.b64","../escaped.sql"}){using var writer=new StreamWriter(zip.CreateEntry(path).Open());writer.Write("fixture");}}
         var archive=Path.Combine(folder.Path,"malformed.sdbak");File.WriteAllBytes(archive,ManagedBackupService.Protect(buffer.ToArray(),Passphrase));var output=Path.Combine(folder.Path,"output");Assert.Throws<InvalidOperationException>(()=>ManagedBackupService.RestoreOffline(archive,output,Passphrase));Assert.False(Directory.Exists(output));Assert.False(File.Exists(Path.Combine(folder.Path,"escaped.sql")));
     }
+
+    [Fact]
+    public async Task AnArchiveIsCompactAndHoldsNoRemovedText()
+    {
+        using var folder=new TempFolder();using var store=new WorkClaimTests.Store();
+        Directory.CreateDirectory(folder.Migrations);
+        var service=new ManagedBackupService(store,TestAppDb.NewCrypto(),new TestWebEnvironment(folder.Path));
+        var removed="UPDATE dbo.Orders SET Note = N'removed by retention';";
+        await using(var db=store.CreateDbContext())
+        {
+            for(var i=0;i<500;i++)db.DeploymentScripts.Add(new(){DeploymentId=Guid.NewGuid(),Sql=string.Concat(Enumerable.Repeat(removed,40)),TargetName="kept"});
+            await db.SaveChangesAsync();
+            await db.DeploymentScripts.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Sql,""));
+        }
+        Assert.Contains(removed,System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(store.Root,"app.db"))));
+
+        var backup=await service.CreateAsync(Guid.NewGuid(),Passphrase,CancellationToken.None);
+        var restored=Path.Combine(folder.Path,"restored");ManagedBackupService.RestoreOffline(service.PathFor(backup.Id),restored,Passphrase);
+
+        var bytes=File.ReadAllBytes(Path.Combine(restored,"metadata.db"));
+        Assert.DoesNotContain(removed,System.Text.Encoding.UTF8.GetString(bytes));
+        Assert.True(bytes.Length<new FileInfo(Path.Combine(store.Root,"app.db")).Length/2);
+        await using var check=new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={Path.Combine(restored,"metadata.db")};Pooling=False").Options);
+        Assert.Equal(500,await check.DeploymentScripts.CountAsync(s=>s.TargetName=="kept"));
+    }
 }

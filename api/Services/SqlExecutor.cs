@@ -8,6 +8,9 @@ namespace SqlDeploy.Api.Services {
   public record SqlQueryResult(string[] Columns, List<object?[]> Rows, bool Truncated);
   public record SqlQueryScriptResult(List<SqlQueryResult> ResultSets, List<string> Messages, int RecordsAffected, string? Error, List<SqlBatchOutcome> Batches);
   public record SqlExecutionResult(bool Ok, List<string> Output, string? Error);
+  // Error is the last error of a failed script, set only when the script's
+  // transaction was still open when that error arrived.
+  internal sealed class ScriptAbort { public int? Error { get; set; } }
   public class SqlExecutor(IConfiguration? configuration=null) {
     private const int QueryTimeoutSeconds = 30;
     // Scripts run through ExecuteAsync use the same command timeout as deployments.
@@ -94,25 +97,28 @@ namespace SqlDeploy.Api.Services {
           var started = Stopwatch.GetTimestamp();
           SqlBatchOutcome outcome;
           try {
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            do {
-              if (reader.FieldCount == 0) continue;
-              // Keep executing after capture limits: later statements can commit,
-              // roll back, return messages, or fail, even after a large SELECT.
-              if (sets.Count >= 100) { messages.Omitted(); continue; }
-              var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
-              var rows = new List<object?[]>();
-              sets.Add(new(columns, rows, false));
-              while (await reader.ReadAsync(ct)) {
-                var values = new object?[reader.FieldCount];
-                reader.GetValues(values);
-                for (var i = 0; i < values.Length; i++) if (values[i] is DBNull) values[i] = null;
-                rows.Add(values);
-              }
-            } while (await reader.NextResultAsync(ct));
-            if (reader.RecordsAffected >= 0) affected = Math.Max(affected, 0) + reader.RecordsAffected;
+            int recordsAffected = await InterruptibleAsync(cmd, () => {
+              using var reader = cmd.ExecuteReader();
+              do {
+                if (reader.FieldCount == 0) continue;
+                // Keep executing after capture limits: later statements can commit,
+                // roll back, return messages, or fail, even after a large SELECT.
+                if (sets.Count >= 100) { messages.Omitted(); continue; }
+                var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+                var rows = new List<object?[]>();
+                sets.Add(new(columns, rows, false));
+                while (reader.Read()) {
+                  var values = new object?[reader.FieldCount];
+                  reader.GetValues(values);
+                  for (var i = 0; i < values.Length; i++) if (values[i] is DBNull) values[i] = null;
+                  rows.Add(values);
+                }
+              } while (reader.NextResult());
+              return reader.RecordsAffected;
+            }, ct);
+            if (recordsAffected >= 0) affected = Math.Max(affected, 0) + recordsAffected;
             outcome = new(batches.Count + 1, batch.StartLine, batch.EndLine, true,
-              (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reader.RecordsAffected >= 0 ? reader.RecordsAffected : null);
+              (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, recordsAffected >= 0 ? recordsAffected : null);
           } catch (OperationCanceledException) { throw; }
           catch (Exception exception) {
             ct.ThrowIfCancellationRequested();
@@ -216,19 +222,37 @@ namespace SqlDeploy.Api.Services {
       }
     }
 
-    internal async Task<SqlExecutionResult> ExecuteOnConnectionAsync(SqlConnection conn, SqlTransaction? transaction, string sql, bool compileOnly, int timeoutSeconds, CancellationToken ct = default, IReadOnlyList<BoundSqlParameter>? parameters = null) {
+    internal async Task<SqlExecutionResult> ExecuteOnConnectionAsync(SqlConnection conn, SqlTransaction? transaction, string sql, bool compileOnly, int timeoutSeconds, CancellationToken ct = default, IReadOnlyList<BoundSqlParameter>? parameters = null, ScriptAbort? abort = null) {
       var output = new SqlOutputBuffer(configuration); var progress = new BatchProgress();
-      SqlInfoMessageEventHandler messages = (_,args) => { foreach(SqlError error in args.Errors) output.Add($"SQL message: {error.Message}"); };
+      var errors = new List<string>(); (int Number, bool TransactionOpen) last = default;
+      SqlInfoMessageEventHandler messages = (_,args) => {
+        foreach(SqlError error in args.Errors) {
+          if(error.Class <= 10) { output.Add($"SQL message: {error.Message}"); continue; }
+          errors.Add(error.Message); last = (error.Number, transaction?.Connection is not null);
+        }
+      };
       conn.InfoMessage += messages;
+      // Reports each error as it arrives, in order with the end of the transaction.
+      // An exception would only come after both.
+      conn.FireInfoMessageEventOnUserErrors = abort is not null;
       try {
         await RunBatchAsync(conn, "SET XACT_ABORT ON;" + (compileOnly ? " SET NOEXEC ON;" : ""), output, progress, transaction, timeoutSeconds, ct);
-        foreach(var batch in SqlBatchSplitter.Split(sql)) await RunBatchAsync(conn,batch,output,progress,transaction,timeoutSeconds,ct,parameters);
+        foreach(var batch in SqlBatchSplitter.Split(sql)) {
+          await RunBatchAsync(conn,batch,output,progress,transaction,timeoutSeconds,ct,parameters);
+          if(errors.Count == 0) continue;
+          if(last.TransactionOpen) abort!.Error = last.Number;
+          throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
+        }
         if(compileOnly) await RunBatchAsync(conn,"SET NOEXEC OFF;",output,progress,transaction,timeoutSeconds,ct);
         if(progress.RowsAffected>=0)output.Add($"Affected rows: {progress.RowsAffected}");
         output.Add("SQL completed successfully.");return new SqlExecutionResult(true,output.Finish(),null);
       } catch(OperationCanceledException){throw;}
-      catch(Exception exception){output.Add($"ERROR: {exception.Message}");return new SqlExecutionResult(false,output.Finish(),exception.Message);}
+      catch(Exception exception){
+        var message=exception is SqlException && errors.Count>0?string.Join(Environment.NewLine,errors.Append(exception.Message)):exception.Message;
+        output.Add($"ERROR: {message}");return new SqlExecutionResult(false,output.Finish(),message);
+      }
       finally {
+        conn.FireInfoMessageEventOnUserErrors = false;
         conn.InfoMessage -= messages;
         if(compileOnly && conn.State==ConnectionState.Open) {
           try {await using var reset=conn.CreateCommand();reset.CommandText="SET NOEXEC OFF;";reset.CommandTimeout=5;await reset.ExecuteNonQueryAsync(CancellationToken.None);}catch{ }
@@ -248,23 +272,43 @@ namespace SqlDeploy.Api.Services {
       cmd.CommandType = CommandType.Text;
       cmd.Transaction = transaction;
       cmd.CommandTimeout = timeoutSeconds;
-      await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
-      do {
-        if (reader.FieldCount == 0) continue;
+      var recordsAffected = await InterruptibleAsync(cmd, () => {
+        using var reader = cmd.ExecuteReader(CommandBehavior.SequentialAccess);
+        do {
+          if (reader.FieldCount == 0) continue;
 
-        progress.ResultSets++;
-        var columns = Enumerable.Range(0, Math.Min(reader.FieldCount,32)).Select(i=>Limit(reader.GetName(i))).ToArray();
-        output.Add($"Result set {progress.ResultSets}: {string.Join(" | ", columns)}");
-        while (await reader.ReadAsync(ct)) {
-          if(!output.CanCaptureRow){output.Omitted();break;}
-          var values = new string[Math.Min(reader.FieldCount,32)];
-          for (var i = 0; i < values.Length; i++) values[i] = ReadBoundedValue(reader,i,output);
-          if(reader.FieldCount>values.Length)output.Omitted();
-          output.Row(string.Join(" | ", values));
-        }
-      } while (await reader.NextResultAsync(ct));
+          progress.ResultSets++;
+          var columns = Enumerable.Range(0, Math.Min(reader.FieldCount,32)).Select(i=>Limit(reader.GetName(i))).ToArray();
+          output.Add($"Result set {progress.ResultSets}: {string.Join(" | ", columns)}");
+          while (reader.Read()) {
+            if(!output.CanCaptureRow){output.Omitted();break;}
+            var values = new string[Math.Min(reader.FieldCount,32)];
+            for (var i = 0; i < values.Length; i++) values[i] = ReadBoundedValue(reader,i,output);
+            if(reader.FieldCount>values.Length)output.Omitted();
+            output.Row(string.Join(" | ", values));
+          }
+        } while (reader.NextResult());
+        return reader.RecordsAffected;
+      }, ct);
 
-      if (reader.RecordsAffected >= 0) progress.RowsAffected = Math.Max(progress.RowsAffected, 0) + reader.RecordsAffected;
+      if (recordsAffected >= 0) progress.RowsAffected = Math.Max(progress.RowsAffected, 0) + recordsAffected;
+    }
+
+    // SqlClient keeps an async command locked while it waits for more of a batch
+    // that already sent a message (RAISERROR ... WITH NOWAIT), so a token only
+    // takes effect after the batch has finished writing. A synchronous reader
+    // leaves the command free, and Cancel then stops the statement on the server.
+    private static async Task<int> InterruptibleAsync(SqlCommand command, Func<int> read, CancellationToken ct) {
+      ct.ThrowIfCancellationRequested();
+      var work = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+      try { await work.WaitAsync(ct); }
+      catch (OperationCanceledException) when (ct.IsCancellationRequested) { /* the outcome of the batch is read below */ }
+      // Repeated because a Cancel sent before the batch reached the server does nothing.
+      while (!work.IsCompleted) {
+        try { command.Cancel(); } catch (Exception exception) { Log.Warning(exception, "SQL cancellation could not be sent"); }
+        await Task.WhenAny(work, Task.Delay(250, CancellationToken.None));
+      }
+      return await work;
     }
 
     private static string Limit(string value)=>value.Length>2048?value[..2048]+" [truncated]":value;

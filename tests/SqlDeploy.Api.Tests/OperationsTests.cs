@@ -27,6 +27,23 @@ public sealed class OperationsMetricTests
         using var telemetry=new OperationsTelemetry();using var worker=new OperationsTelemetryWorker(factory,telemetry,NullLogger<OperationsTelemetryWorker>.Instance);await worker.SampleAsync(now);var sample=telemetry.Sample!;Assert.Equal(now,sample.SampledAtUtc);var queue=sample.Queues.Single(q=>q.Kind=="deployment");Assert.Equal(1,queue.Queued);Assert.Equal(2,queue.Active);Assert.Equal(1,queue.ExpiredClaims);Assert.Null(sample.Queues.Single(q=>q.Kind=="polling").ExpiredClaims);
     }
     [Fact]
+    public async Task SharedPollingReportsActiveRunsWithoutALiveClaim()
+    {
+        using var factory=new TestAppDb();var now=DateTime.UtcNow;
+        await using(var seed=factory.CreateDbContext())
+        {
+            var target=new Target{EncryptedConnectionString="unused"};seed.Add(target);
+            SchemaPollingRun Run(string status,string? token){var task=new SchemaPollingTask{TargetId=target.Id,RepositoryUrl="file:///unused",Branch="main"};seed.Add(task);return new SchemaPollingRun{TaskId=task.Id,Status=status,ClaimToken=token};}
+            seed.AddRange(Run("Capturing","live"),Run("Pushing","expired"),Run("Publishing",null),Run("Pending",null));
+            seed.AddRange(new WorkClaim{Resource="poll-run/a",Token="live",Owner="test",AcquiredAtUtc=now,ExpiresAtUtc=now.AddMinutes(1)},new WorkClaim{Resource="poll-run/b",Token="expired",Owner="test",AcquiredAtUtc=now.AddMinutes(-2),ExpiresAtUtc=now.AddMinutes(-1)});
+            await seed.SaveChangesAsync();
+        }
+        using var telemetry=new OperationsTelemetry();
+        using var worker=new OperationsTelemetryWorker(factory,telemetry,NullLogger<OperationsTelemetryWorker>.Instance,new WorkClaims(factory,true,TimeSpan.FromSeconds(30),null));
+        await worker.SampleAsync(now);
+        var queue=telemetry.Sample!.Queues.Single(q=>q.Kind=="polling");Assert.Equal(3,queue.Active);Assert.Equal(2,queue.ExpiredClaims);
+    }
+    [Fact]
     public void DistributionsExcludeUnknownNegativeAndNonfiniteValues()
     {
         Assert.Equal(new OperationDistribution(0,null,null,null,null),OperationStatistics.Summarize([double.NaN,double.PositiveInfinity,-1]));

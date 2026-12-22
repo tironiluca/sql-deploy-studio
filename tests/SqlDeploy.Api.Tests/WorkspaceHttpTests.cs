@@ -429,7 +429,7 @@ public sealed partial class WorkspaceHttpTests
         } finally { await app.StopAsync(); }
     }
 
-    private static async Task<WebApplication> StartApp(TestAppDb database,TempFolder folder,CryptoService crypto,IWindowsGroupDirectory? directory=null,bool fakePlanner=false,DriftCapture? driftCapture=null,ImpactCapture? impactCapture=null)
+    internal static async Task<WebApplication> StartApp(IDbContextFactory<AppDbContext> database,TempFolder folder,CryptoService crypto,IWindowsGroupDirectory? directory=null,bool fakePlanner=false,DriftCapture? driftCapture=null,ImpactCapture? impactCapture=null,Action<IServiceCollection>? configure=null)
     {
         var builder=WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -461,6 +461,7 @@ public sealed partial class WorkspaceHttpTests
             o.AddPolicy("CanAdminister",p=>p.RequireClaim("admin","true"));
             o.AddPolicy("CanApprove",p=>p.RequireAuthenticatedUser().RequireClaim("approver", "true"));
         });
+        configure?.Invoke(builder.Services);
         var app=builder.Build();
         app.UseDeveloperExceptionPage();app.UseAuthentication();app.UseAuthorization();app.UseMiddleware<WorkspaceMiddleware>();app.MapControllers();await app.StartAsync();
         return app;

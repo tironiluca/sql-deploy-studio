@@ -101,4 +101,42 @@ public sealed class QueryCancellationTests
             await executor.ExecuteQueryScriptAsync(connection, $"DROP TABLE IF EXISTS {table};");
         }
     }
+
+    // SqlClient ignores a token while an async batch that has already sent a
+    // message is running, so progress messages used to make a run unstoppable.
+    [SqlServerTheory]
+    [Trait("Qualification", "SqlServer")]
+    [InlineData("query")]
+    [InlineData("migration")]
+    public async Task SqlServerCancellationStopsABatchThatReportsProgressMessages(string path)
+    {
+        await using var database = await MigrationIntegritySqlTests.Database.CreateAsync(SqlServerQualification.Connection);
+        await database.ExecuteAsync("CREATE TABLE dbo.Progress (Id int);");
+        const string script = """
+            DECLARE @i int = 0;
+            WHILE @i < 100
+            BEGIN
+                INSERT dbo.Progress VALUES (@i);
+                RAISERROR (N'row written', 10, 1) WITH NOWAIT;
+                WAITFOR DELAY '00:00:00.100';
+                SET @i += 1;
+            END;
+            """;
+        var executor = new SqlExecutor();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var stopped = System.Diagnostics.Stopwatch.StartNew();
+        if (path == "query")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executor.ExecuteQueryScriptAsync(database.ConnectionString, script, ct: cancellation.Token));
+        else
+        {
+            await using var connection = new Microsoft.Data.SqlClient.SqlConnection(database.ConnectionString);
+            await connection.OpenAsync();
+            Assert.False((await executor.ExecuteOnConnectionAsync(connection, null, script, compileOnly: false, timeoutSeconds: 60, cancellation.Token)).Ok);
+        }
+        Assert.InRange(stopped.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(5));
+        var written = await database.ScalarAsync("SELECT COUNT(*) FROM dbo.Progress");
+        Assert.InRange(written, 1, 60);
+        await Task.Delay(500);
+        Assert.Equal(written, await database.ScalarAsync("SELECT COUNT(*) FROM dbo.Progress"));
+    }
 }

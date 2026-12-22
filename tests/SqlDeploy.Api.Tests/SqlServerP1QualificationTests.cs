@@ -151,6 +151,7 @@ public sealed class SqlServerP1QualificationTests(ITestOutputHelper output)
     private static async Task<string> RunToolAsync(string executable,string[] arguments,bool versionOnly=false)
     {
         var start=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
+        start.Environment["DACFX_TELEMETRY_OPTOUT"]="1";
         foreach(var argument in arguments)start.ArgumentList.Add(argument);
         using var process=Process.Start(start) ?? throw new InvalidOperationException("SqlPackage could not start.");
         var stdout=process.StandardOutput.ReadToEndAsync();

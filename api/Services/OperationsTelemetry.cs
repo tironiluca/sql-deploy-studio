@@ -46,7 +46,7 @@ public sealed class OperationsTelemetry : IDisposable
     public void Dispose()=>gauges.Dispose();
 }
 
-public sealed class OperationsTelemetryWorker(IDbContextFactory<AppDbContext> factory,OperationsTelemetry telemetry,ILogger<OperationsTelemetryWorker> logger):BackgroundService
+public sealed class OperationsTelemetryWorker(IDbContextFactory<AppDbContext> factory,OperationsTelemetry telemetry,ILogger<OperationsTelemetryWorker> logger,WorkClaims? claims=null):BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -59,9 +59,11 @@ public sealed class OperationsTelemetryWorker(IDbContextFactory<AppDbContext> fa
     internal async Task SampleAsync(DateTime now,CancellationToken ct=default)
     {
         await using var db=await factory.CreateDbContextAsync(ct);
+        // Only shared mode leaves lease evidence for polling runs; otherwise it stays unknown.
+        long? expiredPolling=claims?.Shared==true?await db.SchemaPollingRuns.LongCountAsync(r=>(r.Status=="Capturing" || r.Status=="Publishing" || r.Status=="Pushing") && !db.WorkClaims.Any(c=>c.Token==r.ClaimToken && c.ExpiresAtUtc>now),ct):null;
         var queues=new[]{
             new WorkerQueue("deployment",await db.Deployments.LongCountAsync(d=>d.Status=="Queued",ct),await db.DeploymentAttempts.LongCountAsync(a=>a.State=="Running",ct),await db.DeploymentAttempts.LongCountAsync(a=>a.State=="Running" && a.LeaseExpiresAtUtc<=now,ct)),
-            new WorkerQueue("polling",await db.SchemaPollingRuns.LongCountAsync(r=>r.Status=="Pending" || r.Status=="CaptureRetry",ct),await db.SchemaPollingRuns.LongCountAsync(r=>r.Status=="Capturing" || r.Status=="Publishing" || r.Status=="Pushing",ct),null),
+            new WorkerQueue("polling",await db.SchemaPollingRuns.LongCountAsync(r=>r.Status=="Pending" || r.Status=="CaptureRetry",ct),await db.SchemaPollingRuns.LongCountAsync(r=>r.Status=="Capturing" || r.Status=="Publishing" || r.Status=="Pushing",ct),expiredPolling),
             new WorkerQueue("git",await db.GitDeliveries.LongCountAsync(d=>d.Status=="Prepared",ct),await db.GitDeliveries.LongCountAsync(d=>d.ClaimId!=null,ct),null),
             new WorkerQueue("sandbox",await db.CloneJobs.LongCountAsync(j=>j.Status=="Queued",ct),await db.CloneJobs.LongCountAsync(j=>j.ClaimNonce!=null,ct),await db.CloneJobs.LongCountAsync(j=>j.ClaimNonce!=null && j.LeaseExpiresAtUtc<=now,ct)),
             new WorkerQueue("notification",await db.NotificationDeliveries.LongCountAsync(d=>d.Status=="Pending",ct)+await db.LegacyNotificationOutbox.LongCountAsync(d=>d.Status=="Pending",ct),await db.NotificationDeliveries.LongCountAsync(d=>d.Status=="Delivering",ct)+await db.LegacyNotificationOutbox.LongCountAsync(d=>d.Status=="Delivering",ct),await db.NotificationDeliveries.LongCountAsync(d=>d.Status=="Delivering" && d.LeaseExpiresAtUtc<=now,ct)+await db.LegacyNotificationOutbox.LongCountAsync(d=>d.Status=="Delivering" && d.LeaseExpiresAtUtc<=now,ct))};

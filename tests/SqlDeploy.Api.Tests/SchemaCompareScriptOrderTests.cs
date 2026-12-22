@@ -55,6 +55,18 @@ public sealed class SchemaCompareScriptOrderTests
         Assert.True(At(script, "-- Author: someone") < At(script, "CREATE OR ALTER VIEW dbo.V"));
     }
 
+    // The stored definition is the whole batch, and CREATE OR ALTER is stored with
+    // its spaces left behind. Neither may make a deployed object look different.
+    [Fact]
+    public void AnObjectIsIdenticalToItsSourceAfterTheScriptHasRun()
+    {
+        var source = Module("View", "dbo", "V", "-- Author: someone\nCREATE VIEW dbo.V AS SELECT 1 AS Id");
+        var script = Script(Catalog(source), Catalog(Module("View", "dbo", "V", "CREATE VIEW dbo.V AS SELECT 0 AS Id")));
+        var stored = SqlBatchSplitter.Split(script).Single(batch => batch.Contains("CREATE OR ALTER VIEW")).Replace("CREATE OR ALTER VIEW", "CREATE   VIEW");
+        Assert.Equal("Identical", Assert.Single(SchemaCompareService.Compare(Catalog(source), Catalog(Module("View", "dbo", "V", stored)), null)).Status);
+        Assert.Equal("Different", Assert.Single(SchemaCompareService.Compare(Catalog(source), Catalog(Module("View", "dbo", "V", stored.Replace("SELECT 1", "SELECT  1"))), null)).Status);
+    }
+
     [Fact]
     public void ObjectsAreScriptedAfterTheObjectsTheyUse()
     {

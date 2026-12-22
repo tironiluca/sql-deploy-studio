@@ -98,24 +98,32 @@ public sealed class SchemaPollingWorker : BackgroundService
     private readonly ILogger<SchemaPollingWorker> _logger;
     private readonly SemaphoreSlim _captureLimit;
     private readonly Func<SchemaPollingTask, CancellationToken, Task<IReadOnlyCollection<SchemaSnapshotObject>>> _capture;
-    // One worker owns the store. Claims and publications must use the same
-    // gate, including requests arriving through the controller.
+    // Claims and publications in this process must use the same gate, including
+    // requests arriving through the controller. Shared claims, when enabled,
+    // extend each gate to the other processes on the same metadata store.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _taskGates = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _attempts = new();
 
     private readonly INotificationService? _notifications;
+    private readonly WorkClaims _claims;
 
-    public SchemaPollingWorker(IDbContextFactory<AppDbContext> factory, CryptoService crypto, IConfiguration configuration, ILogger<SchemaPollingWorker> logger, INotificationService? notifications = null)
-        : this(factory, crypto, configuration, logger, (task, ct) => CaptureTargetAsync(factory, crypto, task, ct), notifications)
+    public SchemaPollingWorker(IDbContextFactory<AppDbContext> factory, CryptoService crypto, IConfiguration configuration, ILogger<SchemaPollingWorker> logger, INotificationService? notifications = null, WorkClaims? claims = null)
+        : this(factory, crypto, configuration, logger, (task, ct) => CaptureTargetAsync(factory, crypto, task, ct), notifications, claims)
     {
     }
 
     internal SchemaPollingWorker(IDbContextFactory<AppDbContext> factory, CryptoService crypto, IConfiguration configuration, ILogger<SchemaPollingWorker> logger,
-        Func<SchemaPollingTask, CancellationToken, Task<IReadOnlyCollection<SchemaSnapshotObject>>> capture, INotificationService? notifications = null)
+        Func<SchemaPollingTask, CancellationToken, Task<IReadOnlyCollection<SchemaSnapshotObject>>> capture, INotificationService? notifications = null, WorkClaims? claims = null)
     {
+        _claims = claims ?? WorkClaims.Disabled;
         _factory = factory; _crypto = crypto; _configuration = configuration; _logger = logger; _capture = capture; _notifications = notifications;
         _captureLimit = new SemaphoreSlim(Math.Clamp(configuration.GetValue("SchemaPolling:MaxConcurrentCaptures", 2), 1, 16));
     }
+
+    // A short claim covers each check-then-write on a task; a run claim lasts as
+    // long as one process captures or publishes that run.
+    private static string TaskResource(Guid taskId) => "poll-task/" + taskId.ToString("N");
+    private static string RunResource(Guid runId) => "poll-run/" + runId.ToString("N");
 
     private static async Task<IReadOnlyCollection<SchemaSnapshotObject>> CaptureTargetAsync(
         IDbContextFactory<AppDbContext> factory, CryptoService crypto, SchemaPollingTask task, CancellationToken ct)
@@ -139,6 +147,7 @@ public sealed class SchemaPollingWorker : BackgroundService
         {
             try
             {
+                if (_claims.Shared) await RecoverAbandonedAsync(stoppingToken);
                 await ProcessRetriesAsync(stoppingToken);
                 await ProcessDueTasksAsync(stoppingToken);
             }
@@ -156,17 +165,48 @@ public sealed class SchemaPollingWorker : BackgroundService
         // end the backoff of runs still waiting on one: a restart is how a host
         // fix (installing Git, correcting its path) gets applied, and otherwise
         // the run keeps looking stuck for up to an hour after the fix.
-        var interrupted = await db.SchemaPollingRuns.Where(r => r.Status == "Capturing" || r.Status == "Publishing" || r.Status == "Pushing"
+        // With shared claims another live process may own the active runs, so
+        // those are recovered only once their claim is free.
+        var shared = _claims.Shared;
+        var interrupted = await db.SchemaPollingRuns.Where(r => (!shared && (r.Status == "Capturing" || r.Status == "Publishing" || r.Status == "Pushing"))
             || (r.Status == "Failed" && r.CaptureJson != null)
             || (r.Status == "Pending" && r.RetryAtUtc > now)).ToListAsync(ct);
-        foreach (var run in interrupted)
+        foreach (var run in interrupted) Recover(run, now);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) when (shared) { /* Another process moved a run first; the next cycle re-reads it. */ }
+        if (shared) await RecoverAbandonedAsync(ct);
+    }
+
+    private void Recover(SchemaPollingRun run, DateTime now)
+    {
+        if (run.Status == "Pending") run.RetryAtUtc = now;
+        else if (run.CaptureJson is not null) { run.Status = "Pending"; run.RetryAtUtc = now; run.FinishedAtUtc = null; }
+        else { run.Status = run.CaptureAttemptCount < MaxCaptureAttempts ? "CaptureRetry" : "Failed"; run.Error = "Worker restarted before the database capture completed."; run.FinishedAtUtc = run.Status == "Failed" ? now : null; run.RetryAtUtc = run.Status == "CaptureRetry" ? now : null; }
+        if (run.Status == "Failed") ClearCapture(run);
+    }
+
+    // Finds runs whose owner died or lost its lease. Taking the run claim proves
+    // that no live process still holds it, and changes the token its owner used.
+    internal async Task RecoverAbandonedAsync(CancellationToken ct)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        var active = await db.SchemaPollingRuns.AsNoTracking().Where(r => r.Status == "Capturing" || r.Status == "Publishing" || r.Status == "Pushing")
+            .Select(r => r.Id).ToListAsync(ct);
+        foreach (var id in active)
         {
-            if (run.Status == "Pending") run.RetryAtUtc = now;
-            else if (run.CaptureJson is not null) { run.Status = "Pending"; run.RetryAtUtc = now; run.FinishedAtUtc = null; }
-            else { run.Status = run.CaptureAttemptCount < MaxCaptureAttempts ? "CaptureRetry" : "Failed"; run.Error = "Worker restarted before the database capture completed."; run.FinishedAtUtc = run.Status == "Failed" ? now : null; run.RetryAtUtc = run.Status == "CaptureRetry" ? now : null; }
-            if (run.Status == "Failed") ClearCapture(run);
+            await using var claim = await _claims.TryAcquireAsync(RunResource(id), 1, ct);
+            if (claim is null) continue;
+            await using var recovery = await _factory.CreateDbContextAsync(ct);
+            await using var transaction = await recovery.Database.BeginTransactionAsync(ct);
+            await claim.EnsureHeldAsync(recovery, ct);
+            var run = await recovery.SchemaPollingRuns.SingleOrDefaultAsync(r => r.Id == id, ct);
+            if (run?.Status is not ("Capturing" or "Publishing" or "Pushing")) continue;
+            Recover(run, DateTime.UtcNow);
+            run.ClaimToken = claim.Token;
+            await recovery.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            _logger.LogWarning("Recovered schema run {RunId} from a process that no longer holds its claim", id);
         }
-        await db.SaveChangesAsync(ct);
     }
 
     internal async Task ProcessDueTasksAsync(CancellationToken ct)
@@ -177,17 +217,16 @@ public sealed class SchemaPollingWorker : BackgroundService
             .OrderBy(t => t.NextDueAtUtc).Select(t => t.Id).Take(32).ToListAsync(ct);
         foreach (var taskId in taskIds)
         {
-            var run = await ClaimRunAsync(taskId, scheduled: true, ct);
-            if (run is not null) _ = CaptureAndQueueAsync(taskId, run.Id, ct);
+            if (await ClaimRunAsync(taskId, scheduled: true, ct) is { } claimed) _ = CaptureAndQueueAsync(taskId, claimed.RunId, claimed.Claim, ct);
         }
     }
 
     public async Task<Guid> RunNowAsync(Guid taskId, CancellationToken ct)
     {
-        var run = await ClaimRunAsync(taskId, scheduled: false, ct)
+        var (runId, claim) = await ClaimRunAsync(taskId, scheduled: false, ct)
             ?? throw new InvalidOperationException("A run for this task is already active.");
-        _ = CaptureAndQueueAsync(taskId, run.Id, CancellationToken.None);
-        return run.Id;
+        _ = CaptureAndQueueAsync(taskId, runId, claim, CancellationToken.None);
+        return runId;
     }
 
     // Cancellation must reach SQL and Git even while the publisher owns the task gate.
@@ -197,22 +236,52 @@ public sealed class SchemaPollingWorker : BackgroundService
         private readonly SchemaPollingWorker _worker;
         private readonly Guid _id;
         private readonly CancellationTokenSource _source;
+        private readonly CancellationTokenSource? _watch;
         public CancellationToken Token => _source.Token;
 
-        public Attempt(SchemaPollingWorker worker, Guid id, CancellationToken ct)
+        public Attempt(SchemaPollingWorker worker, Guid id, HeldClaim claim, CancellationToken ct)
         {
             _worker = worker;
             _id = id;
-            _source = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _source = CancellationTokenSource.CreateLinkedTokenSource(ct, claim.Lost);
             lock (worker._attempts) worker._attempts[id] = _source;
+            if (!worker._claims.Shared) return;
+            _watch = new CancellationTokenSource();
+            _ = WatchAsync(_watch.Token);
+        }
+
+        // Another process can only record a cancellation, not signal this one.
+        private async Task WatchAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), ct);
+                    await using var db = await _worker._factory.CreateDbContextAsync(ct);
+                    if (!await db.SchemaPollingRuns.AnyAsync(r => r.Id == _id && r.Status == "Cancelled", ct)) continue;
+                    _worker.Signal(_id);
+                    return;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) { _worker._logger.LogWarning("Could not check schema run {RunId} for cancellation ({ErrorType})", _id, ex.GetType().Name); }
+            }
         }
 
         public void Dispose()
         {
+            _watch?.Cancel();
+            _watch?.Dispose();
             lock (_worker._attempts)
                 if (_worker._attempts.GetValueOrDefault(_id) == _source) _worker._attempts.Remove(_id);
             _source.Dispose();
         }
+    }
+
+    private void Signal(Guid runId)
+    {
+        lock (_attempts)
+            if (_attempts.TryGetValue(runId, out var source)) _ = source.CancelAsync();
     }
 
     internal async Task CancelRunAsync(Guid taskId, Guid runId, CancellationToken ct)
@@ -229,8 +298,7 @@ public sealed class SchemaPollingWorker : BackgroundService
         run.BaselineRevision = null;
         ClearCapture(run);
         await db.SaveChangesAsync(ct);
-        lock (_attempts)
-            if (_attempts.TryGetValue(runId, out var source)) _ = source.CancelAsync();
+        Signal(runId);
     }
 
     internal async Task<Guid> RetryRunAsync(Guid taskId, Guid runId, CancellationToken ct)
@@ -249,6 +317,8 @@ public sealed class SchemaPollingWorker : BackgroundService
         if (!await gate.WaitAsync(0, ct)) throw new InvalidOperationException("A run for this task is already active.");
         try
         {
+            await using var claim = await _claims.TryAcquireAsync(TaskResource(taskId), 1, ct)
+                ?? throw new InvalidOperationException("A run for this task is already active.");
             if (await runs.AnyAsync(r => r.Status == "Capturing" || r.Status == "Publishing" || r.Status == "Pushing", ct))
                 throw new InvalidOperationException("A run for this task is already active.");
             if (status == "Pending" && await runs.Where(r => r.CaptureJson != null)
@@ -276,13 +346,18 @@ public sealed class SchemaPollingWorker : BackgroundService
         catch (Exception ex) { _logger.LogError("Could not start retry for schema run {RunId} ({ErrorType})", runId, ex.GetType().Name); }
     }
 
-    private async Task<SchemaPollingRun?> ClaimRunAsync(Guid taskId, bool scheduled, CancellationToken ct)
+    // The caller owns the returned claim and passes it to CaptureAndQueueAsync.
+    private async Task<(Guid RunId, HeldClaim Claim)?> ClaimRunAsync(Guid taskId, bool scheduled, CancellationToken ct)
     {
         var gate = _taskGates.GetOrAdd(taskId, _ => new SemaphoreSlim(1, 1));
         if (scheduled) await gate.WaitAsync(ct);
         else if (!await gate.WaitAsync(0, ct)) return null;
         try
         {
+            // A busy task is skipped here: whoever holds it is claiming or publishing
+            // it, and an unclaimed due time is picked up by the next cycle.
+            await using var taskClaim = await _claims.TryAcquireAsync(TaskResource(taskId), 1, ct);
+            if (taskClaim is null) return null;
             await using var db = await _factory.CreateDbContextAsync(ct);
             var task = await db.SchemaPollingTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
             if (task is null)
@@ -328,19 +403,30 @@ public sealed class SchemaPollingWorker : BackgroundService
             var run = new SchemaPollingRun { TaskId = taskId, ScheduledAtUtc = scheduledAt, StartedAtUtc = startedAt, Status = "Capturing", TaskSnapshotJson = JsonSerializer.Serialize(task), CaptureOptionsJson = JsonSerializer.Serialize(SchemaPollingOptions.Read(task.OptionsJson)) };
             run.SourceEnvironment=await db.Targets.IgnoreQueryFilters().Where(t=>t.Id==task.TargetId && (t.WorkspaceId ?? "legacy")== (task.WorkspaceId ?? "legacy")).Select(t=>t.Environment).SingleOrDefaultAsync(ct);
             db.SchemaPollingRuns.Add(run);
-            // EF saves the schedule and claim in one transaction. The task
-            // gate prevents another entry point from checking before commit.
-            await db.SaveChangesAsync(ct);
-            return run;
+            // The schedule and claim commit together. The task gate prevents another
+            // entry point from checking before commit, and the task claim is
+            // rechecked inside the transaction in case it expired since the checks.
+            var runClaim = await _claims.TryAcquireAsync(RunResource(run.Id), 1, ct) ?? throw new WorkClaimLostException();
+            try
+            {
+                run.ClaimToken = runClaim.Token;
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await taskClaim.EnsureHeldAsync(db, ct);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return (run.Id, runClaim);
+            }
+            catch { await runClaim.DisposeAsync(); throw; }
         }
         finally { gate.Release(); }
     }
 
-    private async Task CaptureAndQueueAsync(Guid taskId, Guid runId, CancellationToken workerToken)
+    private async Task CaptureAndQueueAsync(Guid taskId, Guid runId, HeldClaim claim, CancellationToken workerToken)
     {
         try
         {
-            using var attempt = new Attempt(this, runId, workerToken);
+            await using var held = claim;
+            using var attempt = new Attempt(this, runId, claim, workerToken);
             var ct = attempt.Token;
             await _captureLimit.WaitAsync(ct);
             try
@@ -423,6 +509,9 @@ public sealed class SchemaPollingWorker : BackgroundService
         await gate.WaitAsync(ct);
         try
         {
+            // Whoever holds the task publishes its queue head; do not wait for it.
+            await using var taskClaim = await _claims.TryAcquireAsync(TaskResource(taskId), 1, ct);
+            if (taskClaim is null) return;
             // This context owns every transition and metadata save for the
             // attempt. Its change tracker always sees Publishing -> Pending.
             await using var db = await _factory.CreateDbContextAsync(ct);
@@ -430,7 +519,11 @@ public sealed class SchemaPollingWorker : BackgroundService
             var run = await db.SchemaPollingRuns.Where(r => r.TaskId == taskId && r.CaptureJson != null)
                 .OrderBy(r => r.StartedAtUtc).ThenBy(r => r.Id).FirstOrDefaultAsync(ct);
             if (run is null || run.Status != "Pending" || run.RetryAtUtc > DateTime.UtcNow) return;
-            using var publication = new Attempt(this, run.Id, ct);
+            await using var runClaim = await _claims.TryAcquireAsync(RunResource(run.Id), 1, ct);
+            if (runClaim is null) return;
+            // Losing either claim stops Git before another process can publish.
+            using var claims = CancellationTokenSource.CreateLinkedTokenSource(ct, taskClaim.Lost);
+            using var publication = new Attempt(this, run.Id, runClaim, claims.Token);
             ct = publication.Token;
             var captureJson = run.CaptureJson!;
             var attemptNumber = run.AttemptCount + 1;
@@ -444,7 +537,7 @@ public sealed class SchemaPollingWorker : BackgroundService
                 var personalAccessToken = await grantDb.RepositoryTokenAsync(task, _crypto, true);
                 var objects = JsonSerializer.Deserialize<TrackedSchemaObject[]>(captureJson)
                     ?? throw new InvalidOperationException("Captured schema payload is invalid.");
-                var publisher = new SchemaGitPublisher(_configuration, _logger);
+                var publisher = new SchemaGitPublisher(_configuration, _logger, _claims);
                 var connectionName = await db.Targets.Where(t => t.Id == task.TargetId).Select(t => t.Name).SingleOrDefaultAsync(ct)
                     ?? throw new InvalidOperationException("Registered target no longer exists.");
                 var result = await publisher.PublishAsync(task, run, objects, connectionName, personalAccessToken,
@@ -467,9 +560,13 @@ public sealed class SchemaPollingWorker : BackgroundService
                     }, ct, async token =>
                     {
                         run.Status = "Publishing";
+                        run.ClaimToken = runClaim.Token;
                         run.Error = null;
                         run.AttemptCount = attemptNumber;
+                        await using var transaction = await db.Database.BeginTransactionAsync(token);
+                        await runClaim.EnsureHeldAsync(db, token);
                         await db.SaveChangesAsync(token);
+                        await transaction.CommitAsync(token);
                     });
                 run.AddedCount = result.Added; run.ChangedCount = result.Changed; run.RemovedCount = result.Removed;
                 var threshold = Math.Clamp(_configuration.GetValue("SchemaPolling:LargeRemovalThreshold", 50), 1, 100000);
@@ -596,17 +693,28 @@ public sealed class SchemaPollingWorker : BackgroundService
         var run = await db.SchemaPollingRuns.SingleAsync(r => r.Id == id, ct);
         var gate = _taskGates.GetOrAdd(run.TaskId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
+        HeldClaim? runClaim = null;
         try {
+            await using var taskClaim = await _claims.TryAcquireAsync(TaskResource(run.TaskId), 1, ct);
+            if (taskClaim is null) return;
             await db.Entry(run).ReloadAsync(ct);
             if (run.Status != "CaptureRetry" || run.RetryAtUtc > DateTime.UtcNow
                 || await db.SchemaPollingRuns.AnyAsync(r => r.TaskId == run.TaskId && (r.Status == "Capturing" || r.Status == "Publishing" || r.Status == "Pushing"), ct)) return;
+            runClaim = await _claims.TryAcquireAsync(RunResource(run.Id), 1, ct);
+            if (runClaim is null) return;
             run.Status = "Capturing";
+            run.ClaimToken = runClaim.Token;
             run.Error = null;
             run.RetryAtUtc = null;
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await taskClaim.EnsureHeldAsync(db, ct);
             await db.SaveChangesAsync(ct);
-        } catch (DbUpdateConcurrencyException) { return; }
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException) { if (runClaim is not null) await runClaim.DisposeAsync(); return; }
+        catch { if (runClaim is not null) await runClaim.DisposeAsync(); throw; }
         finally { gate.Release(); }
-        await CaptureAndQueueAsync(run.TaskId, run.Id, ct);
+        await CaptureAndQueueAsync(run.TaskId, run.Id, runClaim, ct);
     }
 
     private async Task<string> SanitizeAsync(AppDbContext db, SchemaPollingRun run, string message, CancellationToken ct)
@@ -628,8 +736,9 @@ public sealed class SchemaPollingWorker : BackgroundService
 
 internal sealed record PublishResult(int Added, int Changed, int Removed, string? CommitHash);
 
-internal sealed class SchemaGitPublisher(IConfiguration configuration, ILogger logger)
+internal sealed class SchemaGitPublisher(IConfiguration configuration, ILogger logger, WorkClaims? claims = null)
 {
+    private readonly WorkClaims _claims = claims ?? WorkClaims.Disabled;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Locks = new(StringComparer.OrdinalIgnoreCase);
 
     public async Task<PublishResult> PublishAsync(SchemaPollingTask task, SchemaPollingRun run, TrackedSchemaObject[] objects, string connectionName, string personalAccessToken, Func<SchemaPollingRun, string, CancellationToken, Task> rememberBaseManifest, Func<SchemaPollingRun, int, int, int, CancellationToken, Task> rememberDiff, Func<SchemaPollingRun, string, string, CancellationToken, Task> rememberPush, CancellationToken ct, Func<CancellationToken, Task>? beginPublishing = null)
@@ -645,6 +754,11 @@ internal sealed class SchemaGitPublisher(IConfiguration configuration, ILogger l
         await gate.WaitAsync(ct);
         try
         {
+            // Pushes are never forced, so Git itself rejects a publisher that lost
+            // this claim after another process moved the branch.
+            await using var claim = await _claims.AcquireAsync("repository/" + key.ToLowerInvariant(), 1, ct);
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, claim.Lost);
+            ct = held.Token;
             // Keep the run queued until its repository branch is available.
             if (beginPublishing is not null) await beginPublishing(ct);
             return await PublishLockedAsync(task, run, objects, connectionName, personalAccessToken, rememberBaseManifest, rememberDiff, rememberPush, ct);

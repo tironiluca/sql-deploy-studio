@@ -70,6 +70,7 @@ builder.Services.AddScoped(sp => {
 // Core services
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<ConnectedLogUsers>();
+builder.Services.AddSingleton<WorkClaims>();
 builder.Services.AddSingleton<SqlExecutor>();
 builder.Services.AddSingleton<DatabaseExplorerService>();
 builder.Services.AddSingleton<SchemaCompareService>();

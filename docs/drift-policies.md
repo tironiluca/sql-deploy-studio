@@ -18,7 +18,9 @@ not the captured DDL or native SQL errors.
 
 The declared catalog scope is explicit partial coverage. Dynamic SQL, external
 dependencies, server-level objects, data and unsupported SQL Server features are
-not proven covered. History/journal tables are excluded. Global mutable constraint
+not proven covered. The tool's own history, journal, backfill
+and sandbox tables are excluded. Spacing left in a module header by `CREATE OR ALTER`
+is not drift. Global mutable constraint
 name overrides do not silently change a policy's comparison. Choose a new policy
 revision when changing its baseline, target set or ignore rules.
 
@@ -36,6 +38,11 @@ Decision history is append-only. Administrators can revoke exceptions; users can
 revoke their own acknowledgements. Revocation appends another record. Historical
 observations retain original hashes, and the view identifies whether the policy
 revision is current. Native SQL errors and result data do not belong in reasons.
+
+On SQL Server, changes to columnstore indexes, index compression, partitioning,
+disabled triggers, extended properties, permissions, roles and lock escalation are
+not observed and never count as drift
+([comparison with SqlPackage](schema-polling.md#exporter-decision)).
 
 ## Remediation releases
 
@@ -75,5 +82,5 @@ All reads and writes recheck workspace, observed environment and baseline
 visibility. Service tokens cannot manage drift policies or decisions. Local
 API/browser tests cover exact/expiring exceptions, binding changes, stale
 generation/freezing, immutable evidence, preserved baseline references and schema
-expectations that reject changed state before planning. Real SQL Server metadata,
-permission visibility and remediation Up/Down qualification remain outstanding.
+expectations that reject changed state before planning. Drift, exceptions and a
+reviewed remediation were also [tested on SQL Server 2022](qualification/sql-server-2022.md).

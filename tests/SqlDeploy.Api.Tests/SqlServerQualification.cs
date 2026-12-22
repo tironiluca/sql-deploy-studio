@@ -16,6 +16,13 @@ public sealed class SqlServerTheoryAttribute : TheoryAttribute
     public SqlServerTheoryAttribute() => Skip = SqlServerQualification.SkipReason;
 }
 
+// Also needs SQL logins, which LocalDB and other Windows-only servers do not accept.
+public sealed class SqlServerLoginFactAttribute : FactAttribute
+{
+    public SqlServerLoginFactAttribute() => Skip = SqlServerQualification.SkipReason
+        ?? (new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(SqlServerQualification.Connection).IntegratedSecurity ? "Requires a server that accepts SQL logins." : null);
+}
+
 internal static class SqlServerQualification
 {
     internal const string Variable = "SQLDEPLOY_TEST_SQL_CONNECTION";
