@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch, type MigrationFinding, type MigrationLint, type QueryParameter } from '../api'
+import { parameterExample } from '../sql/parameterTypes'
 
 export type PinnedReleaseSelection = {
   releaseId: string
@@ -76,7 +77,7 @@ export default function PinnedReleasePicker({ onChange }: { onChange: (selection
     {!!definitions.length && <h4>Release parameters</h4>}
     {selection && definitions.map(d => <div key={d.name} className="deploy-release-parameter">
       <label>{d.name} <span className="hint">({d.type}{d.identifier ? ' identifier' : ''}{d.required ? ', required' : ''})</span>
-        <input className="input" aria-label={`Release parameter ${d.name}`} value={selection.parameters[d.name] ?? ''} disabled={selection.parameters[d.name] === null} maxLength={d.identifier ? 128 : 4000} onChange={e => updateParameters({ ...selection.parameters, [d.name]: e.target.value })} />
+        <input className="input" aria-label={`Release parameter ${d.name}`} value={selection.parameters[d.name] ?? ''} disabled={selection.parameters[d.name] === null} maxLength={d.identifier ? 128 : 4000} placeholder={parameterExample(d.type)} onChange={e => updateParameters({ ...selection.parameters, [d.name]: e.target.value })} />
       </label>
       {!d.required && !d.identifier && <label><input type="checkbox" checked={selection.parameters[d.name] === null} onChange={e => updateParameters({ ...selection.parameters, [d.name]: e.target.checked ? null : '' })} /> Use NULL</label>}
     </div>)}

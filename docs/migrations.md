@@ -496,7 +496,8 @@ freezes them. Plans are append-only and scoped to their workspace.
 Parameter definitions support Int, BigInt, Decimal, Bit, NVarChar (up to 4000
 characters), UniqueIdentifier and DateTime2. Values are SQL command parameters;
 SQL identifiers must be declared separately with `identifier: true`, use one
-identifier component per value, and are bracket quoted. Missing, undeclared,
+identifier component per value, and are bracket quoted. Decimals and dates have
+[one accepted form](workspaces.md#typed-query-parameters-and-comparison-presets). Missing, undeclared,
 invalid or unresolved values block planning. Plans store reviewed nonsecret
 values: never submit credentials or secrets as plan parameters.
 

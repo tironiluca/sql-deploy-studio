@@ -40,6 +40,31 @@ public sealed class QueryParameterTests
         Assert.Equal(Enum.Parse<SqlDbType>(type), TypedSqlParameters.Create(Assert.Single(values)).SqlDbType);
     }
 
+    // Without SQL Server: a value is refused unless it can be used exactly as entered.
+    [Theory]
+    [InlineData("Decimal", "1,5", null)]
+    [InlineData("Decimal", "1,234.5", null)]
+    [InlineData("Decimal", "5-", null)]
+    [InlineData("Decimal", "1.2345678901234567890123456789012", null)]
+    [InlineData("Decimal", "79228162514264337593543950336", null)]
+    [InlineData("Decimal", " -0012.500 ", "-12.500")]
+    [InlineData("Decimal", "0.0000000000000000000000000000000", "0.0000000000000000000000000000")]
+    [InlineData("Decimal", ".5", "0.5")]
+    [InlineData("DateTime2", "03/04/2026", null)]
+    [InlineData("DateTime2", "12:30", null)]
+    [InlineData("DateTime2", "October 2026", null)]
+    [InlineData("DateTime2", "2026-10-19T12:00:00+02:00", null)]
+    [InlineData("DateTime2", "2026-10-19Z", null)]
+    [InlineData("DateTime2", "2026-10-19T12:00:00.12345678", null)]
+    [InlineData("DateTime2", "2026-10-19 12:00:00.1234567", "2026-10-19T12:00:00.1234567")]
+    [InlineData("DateTime2", "2026-10-19T12:00Z", "2026-10-19T12:00:00.0000000Z")]
+    public void AmbiguousNumbersAndDatesAreRefusedInsteadOfGuessed(string type, string value, string? expected)
+    {
+        var bind = () => TypedSqlParameters.Create(Assert.Single(QuerySqlParameters.Bind("SELECT @value", [new("value", type)], new() { ["value"] = Json(value) }).Values)).Value;
+        if (expected is null) Assert.Contains("for example", Assert.Throws<InvalidOperationException>(bind).Message);
+        else Assert.Equal(expected, bind() is DateTime date ? date.ToString("O") : ((decimal)bind()).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Theory]
     [InlineData("SELECT {{missing}}")]
     [InlineData("SELECT {{bad")]

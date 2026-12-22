@@ -80,6 +80,28 @@ test('inserts workspace snippets with definitions and blocks incompatible defini
   await expect(page.getByLabel('Parameter 1 type',{exact:true})).toHaveValue('BigInt')
 })
 
+test('shows the accepted form of a value and why the server refused one',async({page})=>{
+  await setup(page)
+  await page.route('**/api/queries',route=>route.fulfill({status:400,json:{message:'Parameter amount is not a valid Decimal. Use a point as the decimal separator.'}}))
+  await page.goto('/#query');await expect(page.locator('.monaco-editor')).toBeVisible({timeout:20000})
+  await writeSql(page,'SELECT @amount')
+  await page.getByText('Query parameters (0)',{exact:true}).click()
+  await page.getByRole('button',{name:'Add query parameter'}).click()
+  await page.getByLabel('Parameter 1 name',{exact:true}).fill('amount')
+  await page.getByLabel('Parameter 1 type',{exact:true}).selectOption('DateTime2')
+  await expect(page.getByLabel('Value for amount',{exact:true})).toHaveAttribute('placeholder','2026-12-31T23:59:00')
+  await page.getByLabel('Parameter 1 type',{exact:true}).selectOption('Decimal')
+  await expect(page.getByLabel('Value for amount',{exact:true})).toHaveAttribute('placeholder','1234.5')
+  await page.getByLabel('Value for amount',{exact:true}).fill('1,5')
+  const run=page.waitForRequest(r=>r.url().endsWith('/api/queries') && r.method()==='POST')
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox',{name:'SQL query editor'}).focus();await page.keyboard.press('Control+Enter')
+  expect((await run).postDataJSON().parameters).toEqual({amount:'1,5'})
+  await expect(page.getByText('Use a point as the decimal separator.')).toBeVisible()
+  await page.getByText('Query parameters (1)',{exact:true}).click()
+  await expect(page.getByLabel('Value for amount',{exact:true})).toHaveValue('1,5')
+})
+
 test('comparison presets restore account rules and scope after reload without selecting drops',async({page},testInfo)=>{
   await setup(page);await page.goto('/#schemaCompare')
   await page.getByRole('button',{name:/Options/}).click()
