@@ -1,11 +1,12 @@
-# Proposed decisions for conditional platform work
+# Decisions for conditional platform work
 
 The roadmap lists five areas to build only when there is a concrete need. This page
-records what is known, the options and a recommendation for each. **Every
-recommendation is a proposal until the maintainer accepts it.** None of them
-changes how the product behaves today.
+records what is known, the options and the decision for each. The maintainer
+accepted all five decisions on 22 December 2026. None of them changes how the
+product behaves today. A deferred area is reopened when the condition in the last
+column is met.
 
-| Area | Recommendation | Reopen when |
+| Area | Decision | Reopen when |
 |---|---|---|
 | [Workers, metadata store, hosting](#workers-metadata-store-and-hosting) | Defer | Tuned settings on one host miss a measured target |
 | [External secret providers](#external-secret-providers) | Defer | An installation must not keep credentials in the metadata store |
@@ -20,9 +21,9 @@ behind any of the five. That is the main reason for deferring them.
 
 Issue: [#36](https://github.com/tironiluca/sql-deploy-studio/issues/36)
 
-**Evidence.** Forty databases on one SQL Server finished in 7.7 seconds with
-default settings and in 4.2 seconds with eight workers and eight slots per server,
-in one process ([measurements](qualification/sql-server-2022.md#fleet-load)). A
+**Evidence.** Forty databases on one SQL Server finished in 7.6 seconds with
+the default two workers and two slots per server, and in 4.2 seconds with eight of
+each, in one process ([measurements](qualification/sql-server-2022.md#fleet-load)). A
 retention batch over 5,000 runs held up other writers for at most half a second.
 These are small synthetic loads on a 4-CPU container, not a real fleet.
 
@@ -33,7 +34,7 @@ These are small synthetic loads on a 4-CPU container, not a real fleet.
 | Another metadata store | Several hosts, more writers | New migrations, backup, restore, retention and claim code; an upgrade path for existing stores |
 | Multi-tenant hosting | Shared operation | A separate isolation design for keys, credentials, files, logs and backups |
 
-**Recommendation.** Tune first, using queue wait from the
+**Decision.** Tune first, using queue wait from the
 [operations report](operations.md). Do not add a store or topology now.
 
 **Before building.** Record the missed target and the tuned settings. For another
@@ -60,7 +61,7 @@ SQL Server connections can avoid stored passwords through Windows authentication
 not read; a reference that reveals names or paths; secret values in logs, errors,
 backups or evidence; a cached value that still works after revocation.
 
-**Recommendation.** Defer. Document key injection for a specific host when someone
+**Decision.** Defer. Document key injection for a specific host when someone
 needs it.
 
 **Before building.** Tests must show that a profile resolves only secrets allowed
@@ -88,7 +89,7 @@ qualified on the intended host
 one person's access to another; group membership that is stale after removal; a
 session that outlives a revoked account.
 
-**Recommendation.** Defer, and finish the Windows qualification first.
+**Decision.** Defer, and finish the Windows qualification first.
 
 **Before building.** Tests must show that identities stay separate per issuer,
 environment grants are unchanged after the migration, a removed user loses REST,
@@ -111,7 +112,7 @@ database and are a smaller step than server objects.
 | Server configuration | Server-level view permissions | Possible, but many differences are intended | No |
 | Columnstore, partitioning, compression, extended properties | None | Best added to the existing reader, one kind at a time | Through reviewed scripts |
 
-**Recommendation.** Defer all five. If a need appears, start with read-only
+**Decision.** Defer all five. If a need appears, start with read-only
 comparison and a separate, explicitly granted profile. Never generate SQL that
 changes server objects or permissions.
 
@@ -137,7 +138,7 @@ time. No model was called and no prototype was built for this assessment.
 script that instruct the model; a confident explanation that hides a destructive
 statement; a reviewer who approves the summary instead of the SQL.
 
-**Recommendation.** Defer. Improve a fixed explanation first when reviewers name a
+**Decision.** Defer. Improve a fixed explanation first when reviewers name a
 diff they could not judge.
 
 **Before building.** Use synthetic SQL only. The feature must be off by default,
