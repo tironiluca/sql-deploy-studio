@@ -46,10 +46,12 @@ public sealed class MigrationVerifyService
         IgnoreCase: false, IgnoreWhitespace: true, IgnoreComments: true, IgnoreIdentifierDelimiters: true,
         DefaultSchema: "dbo", IgnoreDefaultSchemaQualifiers: true);
 
-    // The history table is bookkeeping that the run itself touches, not part of the schema under test.
+    // Bookkeeping that runs, backfills and clones create themselves, not part of the schema under test.
+    private static readonly HashSet<string> BookkeepingTables = new(
+        ["__schema_migrations", "__schema_migration_steps", "__sql_deploy_backfills", "__sql_deploy_sandbox"], StringComparer.OrdinalIgnoreCase);
     private static IReadOnlyDictionary<string, SchemaSnapshotObject> WithoutHistory(IReadOnlyDictionary<string, SchemaSnapshotObject> schema)
         => schema.Where(kv => !IsHistoryTable(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-    internal static bool IsHistoryTable(string key) => string.Equals(key, "Table|dbo|__schema_migrations", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsHistoryTable(string key) => key.StartsWith("Table|dbo|", StringComparison.OrdinalIgnoreCase) && BookkeepingTables.Contains(key["Table|dbo|".Length..]);
 
     public async Task<MigrationVerificationView> VerifyAsync(string connectionString, string scratchName, IReadOnlyList<Migration> all, IReadOnlyList<string> versions, string user,
         string engine = DatabaseEngines.SqlServer, CancellationToken ct = default)

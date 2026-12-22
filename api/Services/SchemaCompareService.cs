@@ -355,6 +355,9 @@ public sealed partial class SchemaCompareService
             destination.TryGetValue(from.Key, out var to);
             output.AppendLine();
             output.AppendLine($"-- {from.Type} {Qualified(from)} ({(to is null ? "create" : "update")})");
+            // SQL Server stores the whole batch as the module's definition. Without this
+            // separator the comments above become part of it and count as a difference.
+            if (from.Type is "View" or "StoredProcedure" or "Function" or "Trigger") output.AppendLine("GO");
             if (to is not null)
             {
                 var matches = FindMatchingConstraintRenames(from, to)
@@ -663,7 +666,11 @@ public sealed partial class SchemaCompareService
         // complete catalog parts as sets of normalized definitions. Normalize
         // before sorting so ignored case/delimiters cannot affect the order.
         if (left.Type != "Table" || right.Type != "Table" || !HasTableParts(left) || !HasTableParts(right))
-            return Same(WithObjectName(left, left.Definition, always: true), WithObjectName(right, right.Definition, always: true), options);
+            return Same(Module(left), Module(right), options);
+        // SQL Server stores CREATE OR ALTER as CREATE followed by the leftover
+        // spaces, so the header is compared the way the update script writes it.
+        // Otherwise an object would stay different after it was deployed.
+        static string Module(SchemaSnapshotObject item) => WithObjectName(item, CreateOrAlter(item.Definition), always: true);
         bool SameParts(IEnumerable<string> from, IEnumerable<string> to) =>
             from.Select(value => Normalize(value, options)).Order(StringComparer.Ordinal)
                 .SequenceEqual(to.Select(value => Normalize(value, options)).Order(StringComparer.Ordinal));

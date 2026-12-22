@@ -18,7 +18,9 @@ not the captured DDL or native SQL errors.
 
 The declared catalog scope is explicit partial coverage. Dynamic SQL, external
 dependencies, server-level objects, data and unsupported SQL Server features are
-not proven covered. History/journal tables are excluded. Global mutable constraint
+not proven covered. The tool's own history, journal, backfill
+and sandbox tables are excluded. Spacing left in a module header by `CREATE OR ALTER`
+is not drift. Global mutable constraint
 name overrides do not silently change a policy's comparison. Choose a new policy
 revision when changing its baseline, target set or ignore rules.
 
