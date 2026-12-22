@@ -241,9 +241,10 @@ public sealed class WorkClaimTests
         public string Root => folder.Path;
         public bool Unavailable { get; set; }
 
-        public Store()
+        // The application pools its connections; without pooling, files can be deleted at once.
+        public Store(bool pooling = false)
         {
-            options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={Path.Combine(Root, "app.db")};Pooling=False").Options;
+            options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={Path.Combine(Root, "app.db")};Pooling={pooling}").Options;
             using var db = CreateDbContext();
             db.Database.Migrate();
         }
@@ -264,7 +265,11 @@ public sealed class WorkClaimTests
             Assert.NotEqual(0, await db.WorkClaims.ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAtUtc, DateTime.UtcNow.AddSeconds(-1))));
         }
 
-        public void Dispose() => folder.Dispose();
+        public void Dispose()
+        {
+            using (var db = new AppDbContext(options)) Microsoft.Data.Sqlite.SqliteConnection.ClearPool((Microsoft.Data.Sqlite.SqliteConnection)db.Database.GetDbConnection());
+            folder.Dispose();
+        }
     }
 }
 

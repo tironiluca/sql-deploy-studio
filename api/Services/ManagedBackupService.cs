@@ -45,7 +45,9 @@ public sealed class ManagedBackupService(IDbContextFactory<AppDbContext> factory
             lock(MigrationParser.FileAccessLock)
             {
                 using var source=factory.CreateDbContext();var connection=(SqliteConnection)source.Database.GetDbConnection();var opened=connection.State!=System.Data.ConnectionState.Open;if(opened)connection.Open();
-                try{using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(work,"metadata.db"),Pooling=false}.ToString());destination.Open();connection.BackupDatabase(destination);}finally{if(opened)connection.Close();}
+                try{using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(work,"metadata.db"),Pooling=false}.ToString());destination.Open();connection.BackupDatabase(destination);
+                    // The copy includes unused pages, which still hold text that retention removed.
+                    using var compact=destination.CreateCommand();compact.CommandText="VACUUM";compact.ExecuteNonQuery();}finally{if(opened)connection.Close();}
                 var files=new Dictionary<string,byte[]>(StringComparer.Ordinal){{"metadata.db",ReadBounded(Path.Combine(work,"metadata.db"),MaximumExpanded)},{"recovered-key.b64",Encoding.UTF8.GetBytes(Convert.ToBase64String(crypto.ExportForRecovery()))}};
                 foreach(var name in new[]{"Migrations","WorkspaceMigrations"})
                 {

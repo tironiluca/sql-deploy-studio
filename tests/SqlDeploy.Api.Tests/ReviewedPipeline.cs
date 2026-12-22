@@ -22,7 +22,7 @@ namespace SqlDeploy.Api.Tests;
 // something between approval and execution.
 internal sealed class ReviewedPipeline : IAsyncDisposable
 {
-    private readonly WorkClaimTests.Store store = new();
+    private readonly WorkClaimTests.Store store;
     private readonly TempFolder content = new();
     private readonly CryptoService crypto = TestAppDb.NewCrypto();
     private readonly List<SqlDatabase> databases = [];
@@ -34,9 +34,11 @@ internal sealed class ReviewedPipeline : IAsyncDisposable
     public Uri Address { get; private set; } = null!;
     public HttpClient Admin => As("Alice");
 
-    public static async Task<ReviewedPipeline> StartAsync()
+    private ReviewedPipeline(bool pooling) => store = new(pooling);
+
+    public static async Task<ReviewedPipeline> StartAsync(bool pooling = false)
     {
-        var pipeline = new ReviewedPipeline();
+        var pipeline = new ReviewedPipeline(pooling);
         await pipeline.StartHostAsync();
         var project = await pipeline.PostAsync(pipeline.Admin, "/api/workspace/projects", new { name = "Qualification" });
         pipeline.Workspace = project.GetProperty("workspaceId").GetString()!;
