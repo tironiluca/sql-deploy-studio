@@ -154,7 +154,8 @@ or dynamic SQL can still require reconciliation.
 `Deployment:DatabaseLockTimeoutSeconds` defaults to 30 (range 1–600), and
 `Deployment:SqlCommandTimeoutSeconds` defaults to 120 (range 1–3600) for migration
 commands. A lock timeout runs no migration SQL. Worker shutdown and user
-cancellation both propagate to migration commands. A command cancelled while it
+cancellation both propagate to migration commands, including a batch that is
+sending progress messages (`RAISERROR ... WITH NOWAIT`). A command cancelled while it
 was running leaves the step `NeedsReconciliation`: SQL Server may have rolled an
 Atomic migration back, but the client cannot prove it, so the database stays held
 until the run is reconciled. A cancellation noticed between migrations stops

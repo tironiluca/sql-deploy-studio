@@ -94,25 +94,28 @@ namespace SqlDeploy.Api.Services {
           var started = Stopwatch.GetTimestamp();
           SqlBatchOutcome outcome;
           try {
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            do {
-              if (reader.FieldCount == 0) continue;
-              // Keep executing after capture limits: later statements can commit,
-              // roll back, return messages, or fail, even after a large SELECT.
-              if (sets.Count >= 100) { messages.Omitted(); continue; }
-              var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
-              var rows = new List<object?[]>();
-              sets.Add(new(columns, rows, false));
-              while (await reader.ReadAsync(ct)) {
-                var values = new object?[reader.FieldCount];
-                reader.GetValues(values);
-                for (var i = 0; i < values.Length; i++) if (values[i] is DBNull) values[i] = null;
-                rows.Add(values);
-              }
-            } while (await reader.NextResultAsync(ct));
-            if (reader.RecordsAffected >= 0) affected = Math.Max(affected, 0) + reader.RecordsAffected;
+            int recordsAffected = await InterruptibleAsync(cmd, () => {
+              using var reader = cmd.ExecuteReader();
+              do {
+                if (reader.FieldCount == 0) continue;
+                // Keep executing after capture limits: later statements can commit,
+                // roll back, return messages, or fail, even after a large SELECT.
+                if (sets.Count >= 100) { messages.Omitted(); continue; }
+                var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+                var rows = new List<object?[]>();
+                sets.Add(new(columns, rows, false));
+                while (reader.Read()) {
+                  var values = new object?[reader.FieldCount];
+                  reader.GetValues(values);
+                  for (var i = 0; i < values.Length; i++) if (values[i] is DBNull) values[i] = null;
+                  rows.Add(values);
+                }
+              } while (reader.NextResult());
+              return reader.RecordsAffected;
+            }, ct);
+            if (recordsAffected >= 0) affected = Math.Max(affected, 0) + recordsAffected;
             outcome = new(batches.Count + 1, batch.StartLine, batch.EndLine, true,
-              (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reader.RecordsAffected >= 0 ? reader.RecordsAffected : null);
+              (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, recordsAffected >= 0 ? recordsAffected : null);
           } catch (OperationCanceledException) { throw; }
           catch (Exception exception) {
             ct.ThrowIfCancellationRequested();
@@ -248,23 +251,43 @@ namespace SqlDeploy.Api.Services {
       cmd.CommandType = CommandType.Text;
       cmd.Transaction = transaction;
       cmd.CommandTimeout = timeoutSeconds;
-      await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
-      do {
-        if (reader.FieldCount == 0) continue;
+      var recordsAffected = await InterruptibleAsync(cmd, () => {
+        using var reader = cmd.ExecuteReader(CommandBehavior.SequentialAccess);
+        do {
+          if (reader.FieldCount == 0) continue;
 
-        progress.ResultSets++;
-        var columns = Enumerable.Range(0, Math.Min(reader.FieldCount,32)).Select(i=>Limit(reader.GetName(i))).ToArray();
-        output.Add($"Result set {progress.ResultSets}: {string.Join(" | ", columns)}");
-        while (await reader.ReadAsync(ct)) {
-          if(!output.CanCaptureRow){output.Omitted();break;}
-          var values = new string[Math.Min(reader.FieldCount,32)];
-          for (var i = 0; i < values.Length; i++) values[i] = ReadBoundedValue(reader,i,output);
-          if(reader.FieldCount>values.Length)output.Omitted();
-          output.Row(string.Join(" | ", values));
-        }
-      } while (await reader.NextResultAsync(ct));
+          progress.ResultSets++;
+          var columns = Enumerable.Range(0, Math.Min(reader.FieldCount,32)).Select(i=>Limit(reader.GetName(i))).ToArray();
+          output.Add($"Result set {progress.ResultSets}: {string.Join(" | ", columns)}");
+          while (reader.Read()) {
+            if(!output.CanCaptureRow){output.Omitted();break;}
+            var values = new string[Math.Min(reader.FieldCount,32)];
+            for (var i = 0; i < values.Length; i++) values[i] = ReadBoundedValue(reader,i,output);
+            if(reader.FieldCount>values.Length)output.Omitted();
+            output.Row(string.Join(" | ", values));
+          }
+        } while (reader.NextResult());
+        return reader.RecordsAffected;
+      }, ct);
 
-      if (reader.RecordsAffected >= 0) progress.RowsAffected = Math.Max(progress.RowsAffected, 0) + reader.RecordsAffected;
+      if (recordsAffected >= 0) progress.RowsAffected = Math.Max(progress.RowsAffected, 0) + recordsAffected;
+    }
+
+    // SqlClient keeps an async command locked while it waits for more of a batch
+    // that already sent a message (RAISERROR ... WITH NOWAIT), so a token only
+    // takes effect after the batch has finished writing. A synchronous reader
+    // leaves the command free, and Cancel then stops the statement on the server.
+    private static async Task<int> InterruptibleAsync(SqlCommand command, Func<int> read, CancellationToken ct) {
+      ct.ThrowIfCancellationRequested();
+      var work = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+      try { await work.WaitAsync(ct); }
+      catch (OperationCanceledException) when (ct.IsCancellationRequested) { /* the outcome of the batch is read below */ }
+      // Repeated because a Cancel sent before the batch reached the server does nothing.
+      while (!work.IsCompleted) {
+        try { command.Cancel(); } catch (Exception exception) { Log.Warning(exception, "SQL cancellation could not be sent"); }
+        await Task.WhenAny(work, Task.Delay(250, CancellationToken.None));
+      }
+      return await work;
     }
 
     private static string Limit(string value)=>value.Length>2048?value[..2048]+" [truncated]":value;
