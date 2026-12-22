@@ -272,7 +272,9 @@ personal credential headers without revising the credentials.
 
 Validation: API metadata, ownership, rename, replacement, server name and
 migration tests; web grouping and contrast unit tests; browser grouping/reload,
-server name editing, selection and failed-result color tests. Real Windows/AD hosting verification remains open.
+server name editing, selection, contrast and failed-result color tests. `ConnectionEntryTests`
+runs two credentials of one connection against each engine. Real Windows/AD hosting
+verification remains open.
 
 ## Explicit operation credentials
 
@@ -290,7 +292,8 @@ Credential changes require new reviewed deployment requests. Query history
 records the actual entry context without credentials or result rows.
 
 The credential editor displays the last recorded rotation and successful test.
-Use **Test selected credential** to test that entry. Optional expiry is declared
+Use **Test selected credential** to test that entry. A disabled or expired entry is
+reported as unavailable without contacting the server. Optional expiry is declared
 metadata, enforced by SQL Deploy; it does not discover SQL Server password
 expiry. Replacing a secret clears its successful-test timestamp.
 
