@@ -159,6 +159,6 @@ finally {
         & $localDb stop $instance -k | Out-Null
         & $localDb delete $instance | Out-Null
     }
-    Remove-Item -LiteralPath $scratch -Recurse -Force
+    Remove-ServerFolder $scratch
     # Leave app data alone; this test is designed for a disposable Windows profile.
 }

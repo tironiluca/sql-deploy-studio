@@ -35,6 +35,15 @@ function Invoke-ServerTool([string]$File, [string[]]$Arguments, [hashtable]$Envi
     finally { $process.Dispose() }
 }
 
+# Windows releases the files of a stopped server a moment after its processes end.
+function Remove-ServerFolder([string]$Path) {
+    $until = [DateTime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop; return }
+        catch { if ([DateTime]::UtcNow -gt $until) { throw }; Start-Sleep -Milliseconds 500 }
+    }
+}
+
 function Start-DisposablePostgreSql([string]$Bin, [string]$Root) {
     $data = Join-Path $Root 'postgresql'
     $port = Get-FreePort
@@ -53,7 +62,12 @@ function Start-DisposablePostgreSql([string]$Bin, [string]$Root) {
 
     $control = Join-Path $Bin 'pg_ctl'
     Invoke-ServerTool $control @('-D', $data, '-l', (Join-Path $Root 'postgresql.log'), '-w', '-t', '90', 'start')
-    $server = @{ Stop = { Invoke-ServerTool $control @('-D', $data, '-m', 'immediate', '-w', 'stop') }.GetNewClosure() }
+    $main = Get-Process -Id ([int](Get-Content -LiteralPath (Join-Path $data 'postmaster.pid') -TotalCount 1))
+    $server = @{ Stop = {
+        Invoke-ServerTool $control @('-D', $data, '-m', 'immediate', '-w', 'stop')
+        # pg_ctl returns when the PID file is gone, shortly before the process ends.
+        if (-not $main.WaitForExit(30000)) { throw 'PostgreSQL did not stop within 30 seconds.' }
+    }.GetNewClosure() }
     try { Invoke-ServerTool (Join-Path $Bin 'createdb') @('-h', '127.0.0.1', '-p', "$port", '-U', 'smoke', 'smoke') @{ PGPASSWORD = $secret } }
     catch { & $server.Stop; throw }
     $server.ConnectionString = "Host=127.0.0.1;Port=$port;Database=smoke;Username=smoke;Password=$secret;SSL Mode=Require"
