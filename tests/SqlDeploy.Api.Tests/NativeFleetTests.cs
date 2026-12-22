@@ -128,4 +128,47 @@ public sealed class NativeFleetTests
         }
         finally { await admin.ExecuteAsync("DROP DATABASE " + name); }
     }
+
+    // PostgreSQL rolls a failed script back. MySQL commits every DDL statement, so
+    // the statements before the failure stay and the database must be inspected.
+    [Theory]
+    [InlineData("postgresql", "SQLDEPLOY_TEST_POSTGRES_CONNECTION", "Up")]
+    [InlineData("postgresql", "SQLDEPLOY_TEST_POSTGRES_CONNECTION", "Down")]
+    [InlineData("mysql", "SQLDEPLOY_TEST_MYSQL_CONNECTION", "Up")]
+    [InlineData("mysql", "SQLDEPLOY_TEST_MYSQL_CONNECTION", "Down")]
+    public async Task LiveFailedVerificationIsNotReportedAsVerified(string engine, string variable, string failing)
+    {
+        var configured = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(configured)) return;
+        var name = "fleet_" + Guid.NewGuid().ToString("N");
+        await using var admin = TargetConnections.Create(engine, configured);
+        await admin.OpenAsync();
+        await admin.ExecuteAsync("CREATE DATABASE " + name);
+        try
+        {
+            var value = new DbConnectionStringBuilder { ConnectionString = configured, ["Database"] = name }.ConnectionString;
+            using var folder = new TempFolder();
+            var mode = engine == "mysql" ? "-- +migrate Transaction External\n" : "";
+            folder.Write("0001_fails.sql", mode + "-- +migrate Up\nCREATE TABLE first_table(id int);\n" + (failing == "Up" ? "DROP TABLE never_existed;\n" : "")
+                + "-- +migrate Down\nDROP TABLE first_table;\n" + (failing == "Down" ? "DROP TABLE never_existed;\n" : ""));
+            var migration = Assert.Single(new MigrationParser().Load(folder.Migrations));
+            var verify = new MigrationVerifyService(new MigrationRunner(new SqlExecutor()));
+
+            var result = await verify.VerifyAsync(value, name, [migration], ["0001"], "tester", engine);
+            Assert.False(result.Passed, JsonSerializer.Serialize(result));
+            Assert.Contains(result.Steps, step => step.Status == "Failed");
+            await using var connection = TargetConnections.Create(engine, value);
+            await connection.OpenAsync();
+            var tables = await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'first_table'");
+            // Up: only MySQL keeps the first statement. Down: only MySQL has already dropped the table.
+            Assert.Equal((engine == "mysql") == (failing == "Up") ? 1 : 0, tables);
+
+            // The database is not usable for another verification until someone has looked at it,
+            // except after PostgreSQL has rolled everything back.
+            var again = await verify.VerifyAsync(value, name, [migration], ["0001"], "tester", engine);
+            Assert.False(again.Passed);
+            Assert.Equal(engine == "postgresql" && failing == "Up", again.Steps.Any(step => step.Name == "Read schema before"));
+        }
+        finally { await admin.ExecuteAsync("DROP DATABASE " + name); }
+    }
 }

@@ -99,6 +99,32 @@ public sealed class FleetSqlIntegrationTests
 
     [SqlServerFact]
     [Trait("Qualification", "SqlServer")]
+    public async Task AFailingOrMissingDownIsNeverReportedAsVerified()
+    {
+        await using var db = await TempDatabase.CreateAsync(Configured);
+        using var folder = new TempFolder();
+        folder.Write("0004_no_down.sql", "-- +migrate Up\nCREATE TABLE dbo.NoDown (Id int);");
+        folder.Write("0005_bad_down.sql", "-- +migrate Up\nCREATE TABLE dbo.Kept (Id int);\n-- +migrate Down\nDROP TABLE dbo.Kept;\nGO\nDROP TABLE dbo.NeverExisted;");
+        var all = new MigrationParser().Load(folder.Migrations);
+        var verifier = Verifier(out var runner);
+
+        var missing = await verifier.VerifyAsync(db.ConnectionString, "Sandbox", all, ["0004"], "tester");
+        Assert.False(missing.Passed);
+        Assert.Contains("no Down script", Assert.Single(missing.Steps).Detail);
+        Assert.Equal(0, await db.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name = 'NoDown'"));
+
+        // The failed Down rolls back as a whole, so the applied migration stays recorded with its table.
+        var failing = await verifier.VerifyAsync(db.ConnectionString, "Sandbox", all, ["0005"], "tester");
+        Assert.False(failing.Passed);
+        Assert.Contains(failing.Steps, step => step.Status == VerifyStatuses.Failed);
+        Assert.DoesNotContain(failing.Steps, step => step.Name == "Compare schema" && step.Status == VerifyStatuses.Passed);
+        Assert.Equal(["0005"], await runner.GetAppliedVersionsAsync(db.ConnectionString));
+        Assert.Equal(1, await db.ScalarAsync("SELECT COUNT(*) FROM sys.tables WHERE name = 'Kept'"));
+        Assert.False((await verifier.VerifyAsync(db.ConnectionString, "Sandbox", all, ["0005"], "tester")).Passed);
+    }
+
+    [SqlServerFact]
+    [Trait("Qualification", "SqlServer")]
     public async Task AMigrationAlreadyAppliedOnTheScratchDatabaseIsRefused()
     {
         await using var db = await TempDatabase.CreateAsync(Configured);
