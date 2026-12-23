@@ -88,9 +88,13 @@ public sealed class GitReleaseService(IConfiguration configuration)
                 if(!target.StartsWith(baseCommit+"\t",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("The target branch moved from the reviewed base commit. Prepare a new delivery.");
             }
             if(beforePush is not null)await beforePush();
-            await Git(folder,["push","--quiet","origin",commit+":refs/heads/"+branch],env,ct);
+            InvalidOperationException? refused=null;
+            // The host refuses to create a branch that appeared after Git read the remote. An earlier attempt of this
+            // delivery may have pushed this same commit, so the branch below decides, not the refusal.
+            try{await Git(folder,["push","--quiet","origin",commit+":refs/heads/"+branch],env,ct);}
+            catch(InvalidOperationException ex) when(ex.Message.Contains("[remote rejected]",StringComparison.Ordinal)){refused=ex;}
             var confirmed=(await Git(folder,["ls-remote","--heads","origin","refs/heads/"+branch],env,ct)).Output;
-            if(!confirmed.StartsWith(commit+"\t",StringComparison.Ordinal))throw new InvalidOperationException("The remote review branch could not be confirmed. Retry this delivery.");
+            if(!confirmed.StartsWith(commit+"\t",StringComparison.Ordinal))throw refused ?? new InvalidOperationException("The remote review branch could not be confirmed. Retry this delivery.");
             return commit;
         }finally{Remove(folder);}
     }
@@ -118,11 +122,17 @@ public sealed class GitReleaseService(IConfiguration configuration)
         }
         string link;
         try {
-            var found=await Send(HttpMethod.Get,endpoint.Api+separator+query);var entries=azure?found.GetProperty("value"):found;
-            if(entries.ValueKind!=JsonValueKind.Array)throw new JsonException();
+            async Task<JsonElement?> Find() {
+                var found=await Send(HttpMethod.Get,endpoint.Api+separator+query);var entries=azure?found.GetProperty("value"):found;
+                if(entries.ValueKind!=JsonValueKind.Array)throw new JsonException();
+                return entries.GetArrayLength()>0?entries[0]:null;
+            }
+            Task<JsonElement> Create()=>Send(HttpMethod.Post,endpoint.Api,azure?(object)new{sourceRefName="refs/heads/"+sourceBranch,targetRefName="refs/heads/"+targetBranch,title,isDraft=true,description="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."}:new{head=sourceBranch,@base=targetBranch,title,draft=true,body="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."});
             JsonElement pull;
-            if(entries.GetArrayLength()>0)pull=entries[0];
-            else pull=await Send(HttpMethod.Post,endpoint.Api,azure?(object)new{sourceRefName="refs/heads/"+sourceBranch,targetRefName="refs/heads/"+targetBranch,title,isDraft=true,description="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."}:new{head=sourceBranch,@base=targetBranch,title,draft=true,body="Generated SQL Deploy migrations. Review SQL and validation evidence before merging."});
+            if(await Find() is {} existing)pull=existing;
+            else try{pull=await Create();}
+            // The host refuses a second pull request for this branch. An earlier attempt may just have opened it.
+            catch(InvalidOperationException){if(await Find() is not {} opened)throw;pull=opened;}
             link=azure?endpoint.Web.TrimEnd('/')+"/pullrequest/"+pull.GetProperty("pullRequestId").GetInt32():pull.GetProperty("html_url").GetString()!;
         }catch(Exception ex) when(ex is JsonException or KeyNotFoundException) {
             // For example a sign-in page: Azure DevOps sends one, with a success status, for a token it does not accept.

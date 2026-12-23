@@ -62,7 +62,8 @@ status and PR link. Retry the same delivery ID after an interruption: its commit
 is deterministic, the remote branch is verified and an existing PR is reused.
 Concurrent requests claim one delivery. A delivery that failed is `RetryRequired`
 and can be retried at once; a claim whose process stopped can be retried after five
-minutes. A push may succeed before the API records success, so do
+minutes. If the host still completes the push or pull request of an earlier
+attempt, the attempt that owns the delivery uses that branch and pull request. A push may succeed before the API records success, so do
 not create a fresh delivery just to retry. Closed/merged PRs are also recognized.
 Merging is a separate repository review action and never deploys a database.
 

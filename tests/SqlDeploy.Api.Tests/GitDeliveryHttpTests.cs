@@ -91,6 +91,45 @@ public sealed class GitDeliveryHttpTests
         await fixture.AssertPublishedAsync(delivery, published, main!);
     }
 
+    // An interrupted attempt can be retried at once, while the Git host is still handling its last request.
+    // The retry has then seen no branch, or no pull request, when the host creates the earlier one.
+    [Theory]
+    [InlineData("/git-receive-pack")]
+    [InlineData("/pulls")]
+    public async Task ARetryUsesWhatTheHostStillCreatesForTheInterruptedAttempt(string step)
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var main = await fixture.Host.TipAsync(TestGitHost.Main);
+        var delivery = await fixture.PrepareAsync();
+        static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource[] reached = [Signal(), Signal()], proceed = [Signal(), Signal()];
+        var created = Signal(); var arrivals = 0;
+        bool Creates(HttpContext context) => context.Request.Method == "POST" && context.Request.Path.Value!.EndsWith(step, StringComparison.Ordinal);
+        fixture.Host.Before = async context =>
+        {
+            if (!Creates(context)) return false;
+            var attempt = Interlocked.Increment(ref arrivals) - 1;
+            if (attempt < 2) { reached[attempt].SetResult(); await proceed[attempt].Task; }
+            return false;
+        };
+        fixture.Host.LoseAnswer = context => Creates(context) && created.TrySetResult();
+        var wait = TimeSpan.FromSeconds(30);
+
+        using var interrupt = new CancellationTokenSource();
+        var first = fixture.Admin.PostAsJsonAsync($"/api/git-releases/reviews/{delivery.GetProperty("id").GetGuid()}/publish", new { fingerprint = delivery.GetProperty("fingerprint").GetString() }, interrupt.Token);
+        await reached[0].Task.WaitAsync(wait);
+        await interrupt.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        for (var started = DateTime.UtcNow; await fixture.StatusAsync(delivery) != "RetryRequired"; await Task.Delay(50)) Assert.True(DateTime.UtcNow - started < wait, "The interrupted attempt did not end.");
+
+        var retry = fixture.PublishAsync(delivery);
+        await reached[1].Task.WaitAsync(wait);
+        proceed[0].SetResult();
+        await created.Task.WaitAsync(wait);
+        proceed[1].SetResult();
+        await fixture.AssertPublishedAsync(delivery, await Ok(await retry), main!);
+    }
+
     [Fact]
     public async Task ARetryKeepsTheFrozenSqlAndBaseAfterEverythingElseChanged()
     {
