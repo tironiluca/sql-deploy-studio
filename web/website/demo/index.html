@@ -3,25 +3,36 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Try SQL Deploy Studio with synthetic inventory data. Compare query results, inspect schema differences and simulate a reviewed multi-engine rollout.">
+  <meta name="description" content="Try the real SQL Deploy Studio screens with sample databases that run in your browser. Query, compare schemas, approve and deploy without connecting anything.">
   <meta name="theme-color" content="#172437">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- The page may not contact any server: the sample backend answers the application inside this page. The SQL editor needs inline styles and a worker. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="canonical" href="https://tironiluca.github.io/sql-deploy-studio/demo/">
   <link rel="icon" type="image/svg+xml" href="../../public/sql-deploy-icon.svg">
-  <link rel="stylesheet" href="../site.css">
   <link rel="stylesheet" href="./demo.css">
   <title>Interactive demo · SQL Deploy Studio</title>
 </head>
 <body>
-  <a class="skip-link" href="#workspace">Skip to workspace</a>
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="../"><img src="../../public/sql-deploy-icon.svg" width="38" height="38" alt=""><span>SQL Deploy <strong>Studio</strong></span></a>
-      <nav aria-label="Main navigation"><a href="../">Product website</a><a class="nav-github" href="https://github.com/tironiluca/sql-deploy-studio">GitHub ↗</a></nav>
-    </div>
-  </header>
-  <div id="root"></div>
-  <noscript><p>This interactive simulation requires JavaScript. <a href="../">Return to the product website.</a></p></noscript>
-  <script type="module" src="./main.tsx"></script>
+  <div id="root"><p class="demo-loading" role="status">Loading the demo…</p></div>
+  <noscript><p>This demo requires JavaScript. <a href="../">Return to the product website.</a></p></noscript>
+  <aside class="demo-bar" aria-label="About this demo">
+    <p><strong>Demo with sample data.</strong> <span class="demo-detail">Everything runs in this page. No database is connected.</span></p>
+    <details id="demo-guide" class="demo-guide">
+      <summary>What to try</summary>
+      <div>
+        <ol>
+          <li><a href="#query">Query</a>: open “Inventory by id” from the saved query library, turn on Compare mode, tick Testing and run it.</li>
+          <li><a href="#schemaCompare">Schema Compare</a>: compare Development with Testing, and save the new view as a migration.</li>
+          <li><a href="#deploy">Deploy</a>: request that migration for Testing.</li>
+          <li><a href="#approvals">Approvals</a>: review the scripts and approve. History shows the run.</li>
+          <li><a href="#fleet">Fleet</a>: see what each database has, and what drifted.</li>
+        </ol>
+        <p>Use the workspace menu to switch between SQL Server, PostgreSQL and MySQL. The full application has more pages.</p>
+      </div>
+    </details>
+    <button type="button" id="reset-demo">Reset demo</button>
+    <a href="../">Product website</a>
+  </aside>
+  <script type="module" src="./main.ts"></script>
 </body>
 </html>

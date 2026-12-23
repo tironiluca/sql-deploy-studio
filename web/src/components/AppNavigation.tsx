@@ -90,7 +90,7 @@ export default function AppNavigation({ browserSession, page, collapsed, mobileO
 
   function brand(mobile = false) {
     return <div className="sidebar-brand">
-      <img className="app-icon" src="/sql-deploy-icon.svg" alt="" aria-hidden="true" />
+      <img className="app-icon" src={`${import.meta.env.BASE_URL}sql-deploy-icon.svg`} alt="" aria-hidden="true" />
       <span className="sidebar-brand-name">SQL Deploy</span>
       {mobile && <button type="button" className="navigation-icon-button drawer-close" aria-label="Close navigation" onClick={onCloseMobile}><Icon path="m6 6 12 12M6 18 18 6" /></button>}
     </div>
