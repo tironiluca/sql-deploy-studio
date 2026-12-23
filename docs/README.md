@@ -10,7 +10,7 @@ This folder collects topic-based docs that go deeper than the root
 
 | Doc | Covers |
 |---|---|
-| [Public website and demo](public-demo.md) | Browser simulation, local development and GitHub Pages publishing |
+| [Public website and demo](public-demo.md) | The application on sample databases in the browser, local development and GitHub Pages publishing |
 | [features.md](features.md) | Detailed feature reference |
 | [First migration](../examples/getting-started/) | Disposable database exercise for all three engines |
 | [multi-engine.md](multi-engine.md) | Engine compatibility, native dialect limits, and testing |
