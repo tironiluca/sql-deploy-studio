@@ -213,8 +213,13 @@ internal sealed class TestGitHost : IHttpClientFactory, IAsyncDisposable
             string Text(string name) => body.GetProperty(name).GetString()!;
             var (head, target) = azure ? (Branch(Text("sourceRefName")), Branch(Text("targetRefName"))) : (Text("head"), Text("base"));
             if (await TipAsync(head) is null || await TipAsync(target) is null) { context.Response.StatusCode = 422; return; }
-            var pull = new PullRequest(PullRequests.Count + 1, context.Request.Host.Host, head, target, Text("title"), body.GetProperty(azure ? "isDraft" : "draft").GetBoolean());
-            PullRequests.Add(pull); answer = View(pull); context.Response.StatusCode = 201;
+            lock (PullRequests)
+            {
+                // Both providers refuse a second pull request for the same branches.
+                if (PullRequests.Any(existing => existing.Host == context.Request.Host.Host && existing.Head == head && existing.Base == target)) { context.Response.StatusCode = azure ? 409 : 422; return; }
+                var pull = new PullRequest(PullRequests.Count + 1, context.Request.Host.Host, head, target, Text("title"), body.GetProperty(azure ? "isDraft" : "draft").GetBoolean());
+                PullRequests.Add(pull); answer = View(pull); context.Response.StatusCode = 201;
+            }
         }
         context.Response.ContentType = "application/json";
         await AnswerAsync(context, JsonSerializer.SerializeToUtf8Bytes(answer));
