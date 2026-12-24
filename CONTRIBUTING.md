@@ -25,13 +25,19 @@ git clone https://github.com/YOUR-USERNAME/sql-deploy-studio.git
 cd sql-deploy-studio
 git remote add upstream https://github.com/tironiluca/sql-deploy-studio.git
 git fetch upstream main
-git worktree add -b my-change ../sql-deploy-studio-my-change upstream/main
+git worktree add -b feature/my-change ../sql-deploy-studio-my-change upstream/main
 cd ../sql-deploy-studio-my-change
 ```
 
 If you are working directly in the upstream repository, use `origin/main`
 instead. Use a dedicated worktree and feature branch for each feature or fix,
 and keep each completed change in its own descriptive commit.
+
+Name the branch `type/short-description` for what it does, such as
+`fix/42-login-timeout`. The type is `feature`, `fix`, `docs`, `ci`, `chore`,
+`refactor`, `test`, `perf` or `security`. The *Branch name* check refuses
+anything else in this repository. Choose the name before you open the pull
+request, because renaming its branch closes it.
 
 ## Run the checks
 
@@ -79,7 +85,7 @@ are documented in [security notes](docs/security.md).
    to the upstream repository if you have write access).
 
    ```bash
-   git push -u origin my-change
+   git push -u origin feature/my-change
    ```
 
 3. Open a draft pull request against `main`. Explain the problem, your changes,
